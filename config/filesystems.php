@@ -33,8 +33,25 @@ return [
         'local' => [
             'driver' => 'local',
             'root' => storage_path('app/private'),
-            'serve' => true,
+            // Route /storage/{path} bertanda tangan tidak dipakai aplikasi: dimatikan agar disk privat tidak terbuka.
+            'serve' => false,
             'throw' => false,
+            'report' => false,
+        ],
+
+        // Lampiran WhatsApp (wa-media = dari pemohon/HP kantor, wa-outbox = kiriman dashboard).
+        // Root sama dengan "local" agar path lama tetap valid; gagal tulis langsung exception.
+        'media' => [
+            'driver' => 'local',
+            'root' => storage_path('app/private'),
+            'visibility' => 'private',
+            'directory_visibility' => 'private',
+            'permissions' => [
+                'file' => ['public' => 0644, 'private' => 0640],
+                'dir' => ['public' => 0755, 'private' => 0750],
+            ],
+            'serve' => false,
+            'throw' => true,
             'report' => false,
         ],
 

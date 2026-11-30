@@ -6,6 +6,7 @@ use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FaqCategoryController;
 use App\Http\Controllers\FaqController;
 use App\Http\Controllers\LaporanController;
+use App\Http\Controllers\MediaGatewayController;
 use App\Http\Controllers\PengaduanController;
 use App\Http\Controllers\PengaturanController;
 use App\Http\Controllers\PercakapanController;
@@ -37,6 +38,11 @@ Route::post('/login', [AuthController::class, 'login'])
 Route::post('/logout', [AuthController::class, 'logout'])
     ->middleware('auth')
     ->name('logout');
+
+// Lampiran petugas yang diambil gateway WhatsApp (tanpa login, URL bertanda tangan 30 menit).
+Route::get('/media/wa/{message}/{nama}', MediaGatewayController::class)
+    ->middleware(['signed', 'throttle:30,1'])
+    ->name('media.gateway');
 
 // Halaman Admin
 Route::middleware(['auth', PreventBackHistory::class])->prefix('admin')->name('admin.')->group(function () {
@@ -76,12 +82,17 @@ Route::middleware(['auth', PreventBackHistory::class])->group(function () {
     Route::get('/percakapan', [PercakapanController::class, 'index'])->name('percakapan');
     Route::get('/percakapan/data', [PercakapanController::class, 'threads'])->name('percakapan.data');
     Route::get('/percakapan/{conversation}/pesan', [PercakapanController::class, 'messages'])->name('percakapan.pesan');
-    Route::get('/lampiran/{message}', [PercakapanController::class, 'attachment'])->name('lampiran');
+    Route::get('/lampiran/{message}', [PercakapanController::class, 'attachment'])
+        ->middleware('throttle:120,1')
+        ->name('lampiran');
 
     Route::middleware('role:admin,petugas')->group(function () {
         Route::post('/percakapan/{conversation}/balas', [PercakapanController::class, 'reply'])
             ->middleware('throttle:60,1')
             ->name('percakapan.balas');
+        Route::post('/percakapan/{conversation}/lampiran', [PercakapanController::class, 'sendAttachment'])
+            ->middleware('throttle:20,1')
+            ->name('percakapan.lampiran');
         Route::post('/percakapan/{conversation}/ambil-alih', [PercakapanController::class, 'takeover'])->name('percakapan.ambil-alih');
         Route::post('/percakapan/{conversation}/kembalikan', [PercakapanController::class, 'release'])->name('percakapan.kembalikan');
     });

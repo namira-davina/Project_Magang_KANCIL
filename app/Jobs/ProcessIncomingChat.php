@@ -83,7 +83,7 @@ class ProcessIncomingChat implements ShouldQueue
                 ]);
 
                 if ($data->hasMedia() && config('balesotomatis.channel') !== 'waba') {
-                    $message->update(['attachment_path' => $messenger->storeMedia($conversation, $data)]);
+                    $message->applyStoredMedia($messenger->storeMedia($conversation, $data));
                 }
 
                 $conversation->fill([
