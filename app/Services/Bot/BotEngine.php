@@ -551,7 +551,7 @@ class BotEngine
     /** @return list<BotReply> */
     private function freeText(string $text): array
     {
-        if ($this->llm->isAvailable()) {
+        if ($this->aiAllowed()) {
             if ($this->isGreeting($text)) {
                 return [$this->goMainMenu()];
             }
@@ -885,6 +885,15 @@ class BotEngine
 
         return ! ctype_digit($command) && $command !== 'menu'
             && count($this->words($text)) >= 2 && ! $this->isGreeting($text)
-            && $this->llm->isAvailable();
+            && $this->aiAllowed();
+    }
+
+    /**
+     * Kebijakan Imigrasi (30 Nov): selama mode bot, hanya angka menu yang dijawab. Teks bebas tidak lagi dijawab AI;
+     * bot membalas MSG-01/02 (dan MSG-03 + log A1 setelah 3 kali). Matikan BOT_NUMERIC_ONLY untuk mengaktifkan AI kembali.
+     */
+    private function aiAllowed(): bool
+    {
+        return ! config('kancil.bot_numeric_only', true) && $this->llm->isAvailable();
     }
 }
