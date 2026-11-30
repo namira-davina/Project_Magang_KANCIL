@@ -158,8 +158,8 @@ class PercakapanTest extends TestCase
 
     public function test_attachment_download_is_private(): void
     {
-        Storage::fake('local');
-        Storage::disk('local')->put('wa-media/1/bukti.pdf', '%PDF');
+        Storage::fake('media');
+        Storage::disk('media')->put('wa-media/1/bukti.pdf', "%PDF-1.4\n%âãÏÓ\n1 0 obj\n<<>>\nendobj\n");
         $chat = $this->startChat();
         $message = $chat->messages()->create(['sender_type' => 'user', 'message_type' => 'document', 'attachment_path' => 'wa-media/1/bukti.pdf', 'meta' => ['media_name' => 'Bukti Bayar.pdf']]);
         $missing = $chat->messages()->create(['sender_type' => 'user', 'message_type' => 'image', 'attachment_path' => 'wa-media/1/hilang.jpg']);
@@ -168,7 +168,7 @@ class PercakapanTest extends TestCase
         $this->get(route('lampiran', $message))->assertRedirect('/login');
 
         $this->actingAsAdmin();
-        $this->get(route('lampiran', $message))->assertOk()->assertDownload('Bukti Bayar.pdf');
+        $this->get(route('lampiran', [$message, 'unduh' => 1]))->assertOk()->assertDownload('Bukti Bayar.pdf');
         $this->get(route('lampiran', $missing))->assertNotFound();
         $this->get(route('lampiran', $none))->assertNotFound();
         $this->assertFileDoesNotExist(public_path('wa-media'));

@@ -91,6 +91,22 @@
         {{-- CHAT INPUT AREA --}}
         <div class="chat-room-input-container" @unless ($canReply) style="display: none;" @endunless>
             <form id="chatReplyForm" class="chat-input-form-block">
+                <div class="chat-attach-chip" id="attachChip" hidden>
+                    <img id="attachChipThumb" alt="" hidden>
+                    <span class="chat-attach-chip-icon" id="attachChipIcon" hidden>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                            <polyline points="14 2 14 8 20 8"></polyline>
+                        </svg>
+                    </span>
+                    <div class="chat-attach-chip-meta">
+                        <strong id="attachChipName"></strong>
+                        <span id="attachChipSize"></span>
+                    </div>
+                    <button type="button" class="chat-attach-chip-remove" id="attachChipRemove" aria-label="Batalkan lampiran">&times;</button>
+                </div>
+                <p class="chat-attach-error" id="attachError" role="alert" hidden></p>
+
                 <textarea
                     id="chatReplyInput"
                     class="chat-textarea-field"
@@ -100,12 +116,14 @@
 
                 <div class="chat-input-bottom-bar">
                     <div class="gateway-indicator">
-                        <span class="attachment-icon-btn">
+                        <button type="button" class="attachment-icon-btn" id="attachButton" aria-label="Lampirkan gambar atau dokumen" title="Lampirkan gambar atau dokumen (maks. 10 MB)">
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                                 <path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"></path>
                             </svg>
-                        </span>
-                        <span class="gateway-text">WhatsApp Business Gateway</span>
+                        </button>
+                        <input type="file" id="attachInput" hidden
+                            accept="image/jpeg,image/png,image/webp,application/pdf,.doc,.docx,.xls,.xlsx">
+                        <span class="gateway-text">WhatsApp Gateway</span>
                     </div>
 
                     <button type="submit" class="btn-primary-dark" id="sendMessageButton">
@@ -122,6 +140,15 @@
 
 </div>
 
+{{-- PRATINJAU FOTO (LIGHTBOX) --}}
+<dialog class="chat-lightbox" id="mediaLightbox" aria-label="Pratinjau foto">
+    <img id="mediaLightboxImage" alt="Foto lampiran">
+    <div class="chat-lightbox-actions">
+        <a class="btn-primary-dark" id="mediaLightboxDownload" href="#">Unduh</a>
+        <button type="button" class="btn-outline" id="mediaLightboxClose">Tutup</button>
+    </div>
+</dialog>
+
 @endsection
 
 @push('scripts')
@@ -135,6 +162,7 @@
             data: @json(route('percakapan.data')),
             pesan: @json(url('/percakapan/__ID__/pesan')),
             balas: @json(url('/percakapan/__ID__/balas')),
+            lampiran: @json(url('/percakapan/__ID__/lampiran')),
             ambilAlih: @json(url('/percakapan/__ID__/ambil-alih')),
             kembalikan: @json(url('/percakapan/__ID__/kembalikan')),
         },

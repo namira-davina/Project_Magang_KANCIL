@@ -6,13 +6,18 @@ use App\Models\Conversation;
 use App\Models\Message;
 use App\Models\ServiceTicket;
 use App\Services\Tickets\TicketQueueService;
+use App\Services\Whatsapp\OutgoingAttachment;
 use App\Services\Whatsapp\WhatsappMessenger;
+use finfo;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
 
 /**
  * Inbox percakapan WhatsApp dan simulasi: daftar thread, riwayat pesan, dan balas petugas.
@@ -20,6 +25,9 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 class PercakapanController extends Controller
 {
     private const LIMIT = 100;
+
+    /** MIME (hasil finfo) yang aman ditampilkan langsung di browser. */
+    private const INLINE_MIMES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'];
 
     public function __construct(private readonly TicketQueueService $tickets) {}
 
@@ -98,14 +106,78 @@ class PercakapanController extends Controller
         return response()->json(['conversation' => $this->presentThread($conversation->fresh())]);
     }
 
-    /** Unduh lampiran dari disk privat (hanya pengguna yang login). */
-    public function attachment(Message $message): StreamedResponse
+    /**
+     * Petugas mengirim gambar/dokumen ke WhatsApp pemohon; teks = keterangan. Bot berhenti (ambil alih) seperti balas teks.
+     */
+    public function sendAttachment(Request $request, Conversation $conversation, WhatsappMessenger $messenger): JsonResponse
     {
-        abort_unless($message->attachment_path && Storage::disk(WhatsappMessenger::MEDIA_DISK)->exists($message->attachment_path), 404);
+        $request->validate([
+            'berkas' => ['required', 'file', 'max:'.(int) (WhatsappMessenger::MAX_MEDIA_BYTES / 1024)],
+            'keterangan' => ['nullable', 'string', 'max:1024'],
+        ], [
+            'berkas.required' => 'Pilih berkas yang akan dikirim.',
+            'berkas.file' => 'Berkas gagal diunggah. Coba lagi.',
+            'berkas.uploaded' => 'Berkas gagal diunggah (mungkin terlalu besar). Maksimal 10 MB.',
+            'berkas.max' => 'Ukuran berkas maksimal 10 MB.',
+            'keterangan.max' => 'Keterangan maksimal 1.024 karakter.',
+        ]);
 
-        $name = $message->meta['media_name'] ?? basename($message->attachment_path);
+        if ($conversation->channel === 'whatsapp' && config('balesotomatis.channel') === 'waba') {
+            throw ValidationException::withMessages(['berkas' => 'Kirim lampiran belum didukung untuk kanal WhatsApp resmi (WABA).']);
+        }
 
-        return Storage::disk(WhatsappMessenger::MEDIA_DISK)->download($message->attachment_path, $name);
+        $file = $request->file('berkas');
+        $mime = OutgoingAttachment::allowedMime($file);
+
+        if ($mime === null) {
+            throw ValidationException::withMessages(['berkas' => 'Jenis berkas tidak didukung. Gunakan JPG, PNG, WEBP, PDF, DOC/DOCX, atau XLS/XLSX.']);
+        }
+
+        if (str_starts_with($mime, 'image/') && $file->getSize() > OutgoingAttachment::MAX_IMAGE_BYTES) {
+            throw ValidationException::withMessages(['berkas' => 'Ukuran gambar maksimal 5 MB.']);
+        }
+
+        $this->tickets->assign($conversation, $request->user(), responded: true);
+
+        try {
+            $message = $messenger->queueAttachment($conversation, $file, $mime, $request->input('keterangan'), $request->user()->id);
+        } catch (Throwable $e) {
+            report($e);
+
+            return response()->json(['message' => 'Lampiran gagal disimpan di server. Coba lagi.'], 500);
+        }
+
+        Log::info('Petugas mengirim lampiran.', ['user_id' => $request->user()->id, 'message_id' => $message->id, 'mime' => $mime, 'size' => $message->attachment_size]);
+
+        return response()->json([
+            'message' => $this->presentMessage($message->fresh(['sender:id,name']), $conversation),
+            'conversation' => $this->presentThread($conversation->fresh()),
+        ], 201);
+    }
+
+    /**
+     * Lihat (inline) atau unduh lampiran dari disk privat (hanya pengguna yang login).
+     * Inline hanya untuk gambar/PDF menurut isi berkas; lainnya selalu diunduh. ?unduh=1 memaksa unduh.
+     */
+    public function attachment(Request $request, Message $message): Response
+    {
+        $disk = Storage::disk(WhatsappMessenger::MEDIA_DISK);
+        abort_unless($message->attachment_path && $disk->exists($message->attachment_path), 404);
+
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($disk->path($message->attachment_path)) ?: 'application/octet-stream';
+        $name = WhatsappMessenger::safeName($message->attachment_name ?? $message->meta['media_name'] ?? null)
+            ?? basename($message->attachment_path);
+        $inline = ! $request->boolean('unduh') && in_array($mime, self::INLINE_MIMES, true);
+
+        return $disk->response($message->attachment_path, $name, [
+            // Yang tidak inline (SVG/HTML/Office/audio) selalu diunduh sebagai biner agar tidak pernah dirender browser.
+            'Content-Type' => $inline ? $mime : 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Cache-Control' => 'private, max-age=600',
+            'Content-Security-Policy' => $mime === 'application/pdf'
+                ? "default-src 'none'; object-src 'self'"
+                : "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; sandbox",
+        ], $inline ? 'inline' : 'attachment');
     }
 
     /** 100 percakapan terbaru + semua yang perlu petugas (tidak boleh hilang dari daftar walau sudah lama). */
@@ -114,9 +186,14 @@ class PercakapanController extends Controller
         $base = fn () => Conversation::query()
             ->with(['openTicket', 'assignedPetugas:id,name'])
             ->withCount(['messages as unread_count' => fn ($q) => $q->where('sender_type', 'user')->where('is_read', false)])
-            ->addSelect(['last_text' => Message::select('message_text')
-                ->whereColumn('conversation_id', 'conversations.id')
-                ->orderByDesc('sent_at')->orderByDesc('id')->limit(1)])
+            ->addSelect([
+                'last_text' => Message::select('message_text')
+                    ->whereColumn('conversation_id', 'conversations.id')
+                    ->orderByDesc('sent_at')->orderByDesc('id')->limit(1),
+                'last_type' => Message::select('message_type')
+                    ->whereColumn('conversation_id', 'conversations.id')
+                    ->orderByDesc('sent_at')->orderByDesc('id')->limit(1),
+            ])
             ->orderByDesc('last_message_at')->orderByDesc('id');
 
         $latest = $base()->limit(self::LIMIT)->get();
@@ -162,7 +239,7 @@ class PercakapanController extends Controller
             'name' => $name,
             'phone' => $c->whatsapp_number ? self::formatPhone($c->whatsapp_number) : ($c->wa_chat_id ?? '-'),
             'initial' => self::initials($name),
-            'preview' => Str::limit((string) ($c->last_text ?? ''), 80),
+            'preview' => Str::limit((string) ($c->last_text ?? self::mediaLabel($c->last_type) ?? ''), 80),
             'time' => self::shortTime($c->last_message_at),
             'mode' => $c->conversation_mode,
             'badge' => $badge,
@@ -200,9 +277,7 @@ class PercakapanController extends Controller
         if (($text === null || $text === '') && ($m->meta['blank'] ?? false)) {
             $text = '[Pesan WhatsApp tidak terbaca]';
         } elseif ($text === null && $m->message_type !== 'text') {
-            $text = match ($m->message_type) {
-                'image' => '[Foto]', 'document' => '[Dokumen]', 'audio' => '[Pesan suara]', default => '[Lampiran]',
-            };
+            $text = self::mediaLabel($m->message_type);
         }
 
         return [
@@ -212,11 +287,28 @@ class PercakapanController extends Controller
             'text' => (string) $text,
             'time' => $m->sent_at?->setTimezone(config('app.timezone'))->format('H:i'),
             'date' => $m->sent_at ? self::dateLabel($m->sent_at) : null,
+            'caption' => (string) $m->message_text,
             'attachment_url' => $m->attachment_path ? route('lampiran', $m) : null,
+            'attachment' => $m->message_type !== 'text' && ! ($m->meta['blank'] ?? false) ? [
+                'url' => $m->attachment_path ? route('lampiran', $m) : null,
+                'download_url' => $m->attachment_path ? route('lampiran', [$m, 'unduh' => 1]) : null,
+                'kind' => $m->attachmentKind(),
+                'name' => $m->attachment_name ?? $m->meta['media_name'] ?? null,
+                'size' => $m->attachment_size,
+                'available' => (bool) $m->attachment_path,
+            ] : null,
             'delivery_status' => $m->delivery_status,
             'delivery_error' => $m->delivery_status === 'failed' ? $m->delivery_error : null,
             'faq_code' => $m->faq?->code,
         ];
+    }
+
+    private static function mediaLabel(?string $type): ?string
+    {
+        return match ($type) {
+            null, 'text' => null,
+            'image' => '[Foto]', 'document' => '[Dokumen]', 'audio' => '[Pesan suara]', default => '[Lampiran]',
+        };
     }
 
     public static function formatPhone(string $digits): string

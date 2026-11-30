@@ -74,6 +74,25 @@ class BalesOtomatisClient
     }
 
     /**
+     * Kirim gambar sebagai foto (bukan dokumen) dari URL publik, keterangan menempel di gambar.
+     *
+     * @throws BalesOtomatisException
+     */
+    public function sendImage(string $phone, string $imageUrl, ?string $caption = null, ?string $uuid = null): ?string
+    {
+        $response = $this->post('send_personal_message', array_filter([
+            ...$this->credentials(),
+            'phone_no' => $phone,
+            'message' => $caption ?? '',
+            'image_url' => $imageUrl,
+            'send_as_caption' => $caption !== null && $caption !== '' ? 1 : null,
+            'message_uuid' => $uuid,
+        ], fn ($v) => $v !== null));
+
+        return $this->extractMessageId($response);
+    }
+
+    /**
      * Kirim berkas dari URL publik.
      *
      * @throws BalesOtomatisException

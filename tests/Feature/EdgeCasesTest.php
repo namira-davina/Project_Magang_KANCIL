@@ -143,24 +143,29 @@ class EdgeCasesTest extends TestCase
     #[DataProvider('badMedia')]
     public function test_invalid_media_is_not_stored(?string $body): void
     {
-        Storage::fake('local');
+        Storage::fake('media');
 
-        $path = app(WhatsappMessenger::class)->storeMedia($this->startChat(), new WebhookData(['media_body' => $body, 'media_mime' => 'image/png']));
+        $stored = app(WhatsappMessenger::class)->storeMedia($this->startChat(), new WebhookData(['media_body' => $body, 'media_mime' => 'image/png']));
 
-        $this->assertNull($path);
-        $this->assertSame([], Storage::disk('local')->allFiles());
+        $this->assertNull($stored['attachment_path']);
+        $this->assertNotNull($stored['error']);
+        $this->assertSame([], Storage::disk('media')->allFiles());
     }
 
     public function test_data_uri_media_and_unknown_type(): void
     {
-        Storage::fake('local');
+        Storage::fake('media');
 
-        $path = app(WhatsappMessenger::class)->storeMedia($this->startChat(), new WebhookData([
+        $stored = app(WhatsappMessenger::class)->storeMedia($this->startChat(), new WebhookData([
             'media_body' => 'data:application/octet-stream;base64,'.base64_encode('BIN'), 'media_mime' => 'application/x-aneh',
         ]));
+        $path = $stored['attachment_path'];
 
+        $this->assertNull($stored['error']);
+        $this->assertSame(3, $stored['attachment_size']);
+        $this->assertSame('application/x-aneh', $stored['attachment_mime'], 'Isi tidak meyakinkan: pakai MIME kiriman.');
         $this->assertStringNotContainsString('.', basename($path));
-        $this->assertSame('BIN', Storage::disk('local')->get($path));
+        $this->assertSame('BIN', Storage::disk('media')->get($path));
     }
 
     /** @return array<string, array{string, string}> */
