@@ -38,6 +38,7 @@ trait BotHelpers
             'balesotomatis.webhook_token' => self::WEBHOOK_TOKEN,
             'balesotomatis.base_url' => 'https://api.balesotomatis.co.id/public/v1',
             'kancil.bot_engine' => $engine,
+            'kancil.bot_numeric_only' => ! $llm,
             'llm.enabled' => $llm,
             'llm.api_key' => $llm ? 'sk-uji' : null,
             'llm.base_url' => 'https://ai.sumopod.com/v1',

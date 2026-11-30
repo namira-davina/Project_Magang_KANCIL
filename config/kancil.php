@@ -9,6 +9,10 @@ return [
     // Sesi menu berakhir setelah N menit tanpa pesan (Dokumen Skenario: 30).
     'session_timeout_minutes' => (int) env('BOT_SESSION_TIMEOUT', 30),
 
+    // true = mode bot hanya menjawab angka menu (kebijakan Imigrasi 30 Nov). Teks bebas dibalas MSG-01/02, tidak dijawab AI.
+    // false = AI (SumoPod) boleh menjawab teks bebas bila llm.enabled.
+    'bot_numeric_only' => (bool) env('BOT_NUMERIC_ONLY', true),
+
     // Lama bot diam setelah petugas mengambil alih / membalas.
     'handoff_minutes' => (int) env('BOT_HANDOFF_MINUTES', 60),
 
