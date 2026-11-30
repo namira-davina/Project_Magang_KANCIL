@@ -217,7 +217,9 @@ document.addEventListener('DOMContentLoaded', function () {
         }
 
         if (chatReplyInput) {
-            chatReplyInput.placeholder = conv.mode === 'HUMAN_HANDLING'
+            chatReplyInput.placeholder = pendingFile
+                ? 'Tambahkan keterangan (opsional)...'
+                : conv.mode === 'HUMAN_HANDLING'
                 ? 'Ketik instruksi resmi petugas ke pemohon WhatsApp...'
                 : 'Tulis instruksi resmi petugas ke WhatsApp pemohon...';
         }
@@ -234,38 +236,127 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
+    function formatBytes(bytes) {
+        if (!bytes && bytes !== 0) return '';
+        if (bytes < 1024) return `${bytes} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+        return `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+    }
+
+    const KIND_LABEL = { image: 'Foto', pdf: 'PDF', audio: 'Pesan suara', video: 'Video', file: 'Dokumen' };
+
+    function fileBadge(a) {
+        const ext = (a.name || '').includes('.') ? a.name.split('.').pop() : '';
+        if (/^[a-z0-9]{2,4}$/i.test(ext)) return ext.toUpperCase();
+        return { image: 'IMG', pdf: 'PDF', audio: 'AUD', video: 'VID' }[a.kind] || 'FILE';
+    }
+
+    function fileCard(a, extraClass, actions) {
+        const title = a.name || KIND_LABEL[a.kind] || 'Lampiran';
+        const size = a.size ? ` • ${formatBytes(a.size)}` : '';
+        return `
+            <div class="chat-file-card ${extraClass}">
+                <span class="chat-file-icon" aria-hidden="true">${escapeHtml(fileBadge(a))}</span>
+                <div class="chat-file-meta">
+                    <strong>${escapeHtml(title)}</strong>
+                    <span>${escapeHtml(KIND_LABEL[a.kind] || 'Dokumen')}${escapeHtml(size)}</span>
+                </div>
+                <div class="chat-file-actions">${actions}</div>
+            </div>`;
+    }
+
+    function unavailableCard(a) {
+        return fileCard(a, 'unavailable', '<span class="chat-file-missing">Lampiran tidak tersedia</span>');
+    }
+
+    function renderAttachment(m) {
+        const a = m.attachment;
+        if (!a) return '';
+        if (!a.available) return unavailableCard(a);
+
+        const download = `<a class="chat-file-btn" href="${escapeHtml(a.download_url)}">Unduh</a>`;
+
+        if (a.kind === 'image') {
+            return `
+                <button type="button" class="chat-media-thumb" data-full="${escapeHtml(a.url)}" data-download="${escapeHtml(a.download_url)}" aria-label="Perbesar foto">
+                    <img src="${escapeHtml(a.url)}" loading="lazy" alt="${escapeHtml(a.name || 'Foto lampiran')}">
+                </button>
+                <template class="chat-media-fallback">${unavailableCard(a)}</template>`;
+        }
+
+        if (a.kind === 'pdf') {
+            return fileCard(a, '', `<a class="chat-file-btn" href="${escapeHtml(a.url)}" target="_blank" rel="noopener">Buka</a>${download}`);
+        }
+
+        return fileCard(a, '', download);
+    }
+
     function bubble(m) {
         const row = document.createElement('div');
-        const attachment = m.attachment_url
-            ? `<p style="margin-top: 6px;"><a href="${escapeHtml(m.attachment_url)}" target="_blank" rel="noopener">Lihat lampiran</a></p>`
-            : '';
+        const attachment = renderAttachment(m);
+        // Dengan kartu lampiran, teks = keterangan saja (tanpa placeholder "[Foto]").
+        const text = m.attachment ? (m.caption || '') : m.text;
+        const textHtml = text ? `<p>${formatText(text)}</p>` : '';
 
         if (m.sender_type === 'petugas') {
             row.className = 'chat-bubble-row sent';
             row.innerHTML = `
                 <div class="chat-bubble-sender text-right">${ICON_OFFICER}${escapeHtml(m.sender)} <span class="bubble-timestamp">${escapeHtml(m.time)}</span></div>
                 <div class="chat-bubble-content official">
-                    <p>${formatText(m.text)}</p>${attachment}
+                    ${attachment}${textHtml}
                     <div class="official-sent-status">${ICON_CHECK}<span>${escapeHtml(deliveryLabel(m))}</span></div>
                 </div>`;
         } else if (m.sender_type === 'user') {
             row.className = 'chat-bubble-row received';
             row.innerHTML = `
                 <div class="chat-bubble-sender">${escapeHtml(m.sender)} <span class="bubble-timestamp">${escapeHtml(m.time)}</span></div>
-                <div class="chat-bubble-content citizen">${formatText(m.text)}${attachment}</div>`;
+                <div class="chat-bubble-content citizen">${attachment}${m.attachment ? textHtml : formatText(m.text)}</div>`;
         } else {
             row.className = 'chat-bubble-row sent bot-response';
             const status = m.delivery_status === 'failed' ? `<p style="margin-top: 6px; color: #dc2626;">${escapeHtml(deliveryLabel(m))}</p>` : '';
             row.innerHTML = `
                 <div class="chat-bubble-sender text-right">${ICON_BOT}${escapeHtml(m.sender)}${m.faq_code ? ` • ${escapeHtml(m.faq_code)}` : ''} <span class="bubble-timestamp">${escapeHtml(m.time)}</span></div>
-                <div class="chat-bubble-content bot"><p>${formatText(m.text)}</p>${attachment}${status}</div>`;
+                <div class="chat-bubble-content bot">${attachment}${textHtml}${status}</div>`;
         }
+
+        // Gambar gagal dimuat (berkas hilang di server): ganti dengan kartu "tidak tersedia".
+        row.querySelectorAll('.chat-media-thumb img').forEach(function (img) {
+            img.addEventListener('error', function () {
+                const thumb = img.closest('.chat-media-thumb');
+                const fallback = thumb?.nextElementSibling;
+                if (thumb && fallback && fallback.tagName === 'TEMPLATE') {
+                    thumb.replaceWith(fallback.content.cloneNode(true));
+                    fallback.remove();
+                }
+            }, { once: true });
+        });
 
         return row;
     }
 
+    // ------------------------------------------------------------ lightbox foto
+
+    const lightbox = document.getElementById('mediaLightbox');
+    const lightboxImage = document.getElementById('mediaLightboxImage');
+    const lightboxDownload = document.getElementById('mediaLightboxDownload');
+
+    chatMessages.addEventListener('click', function (e) {
+        const thumb = e.target.closest('.chat-media-thumb');
+        if (!thumb || !lightbox) return;
+        lightboxImage.src = thumb.dataset.full;
+        lightboxDownload.href = thumb.dataset.download;
+        if (typeof lightbox.showModal === 'function') lightbox.showModal();
+        else window.open(thumb.dataset.full, '_blank', 'noopener');
+    });
+
+    document.getElementById('mediaLightboxClose')?.addEventListener('click', () => lightbox.close());
+    lightbox?.addEventListener('click', function (e) {
+        if (e.target === lightbox) lightbox.close();
+    });
+    lightbox?.addEventListener('close', () => { lightboxImage.removeAttribute('src'); });
+
     function renderMessages(messages) {
-        const signature = messages.map(m => `${m.id}:${m.delivery_status}`).join('|');
+        const signature = messages.map(m => `${m.id}:${m.delivery_status}:${m.attachment ? (m.attachment.available ? 1 : 0) : '-'}`).join('|');
         if (signature === lastMessageSignature) return;
         lastMessageSignature = signature;
 
@@ -347,23 +438,180 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // ------------------------------------------------------------ lampiran keluar
+
+    const ATTACH_TYPES = {
+        'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image', 'application/pdf': 'doc',
+        'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'doc',
+        'application/vnd.ms-excel': 'doc', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'doc',
+    };
+    const ATTACH_EXTENSIONS = ['jpg', 'jpeg', 'png', 'webp', 'pdf', 'doc', 'docx', 'xls', 'xlsx'];
+    const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+    const MAX_FILE_BYTES = 10 * 1024 * 1024;
+    const TEXT_MAX = 4000;
+    const CAPTION_MAX = 1024;
+
+    const attachButton = document.getElementById('attachButton');
+    const attachInput = document.getElementById('attachInput');
+    const attachChip = document.getElementById('attachChip');
+    const attachChipThumb = document.getElementById('attachChipThumb');
+    const attachChipIcon = document.getElementById('attachChipIcon');
+    const attachChipName = document.getElementById('attachChipName');
+    const attachChipSize = document.getElementById('attachChipSize');
+    const attachError = document.getElementById('attachError');
+    const sendLabel = sendMessageButton?.querySelector('span');
+    let pendingFile = null;
+    let pendingPreviewUrl = null;
+    let uploadXhr = null;
+
+    function showAttachError(message) {
+        if (!attachError) return alert(message);
+        attachError.textContent = message;
+        attachError.hidden = !message;
+    }
+
+    function validateFile(file) {
+        const ext = (file.name.split('.').pop() || '').toLowerCase();
+        const kind = ATTACH_TYPES[file.type] || (ATTACH_EXTENSIONS.includes(ext) ? (['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? 'image' : 'doc') : null);
+        if (!kind) return 'Jenis berkas tidak didukung. Gunakan JPG, PNG, WEBP, PDF, DOC/DOCX, atau XLS/XLSX.';
+        if (kind === 'image' && file.size > MAX_IMAGE_BYTES) return 'Ukuran gambar maksimal 5 MB.';
+        if (file.size > MAX_FILE_BYTES) return 'Ukuran berkas maksimal 10 MB.';
+        return null;
+    }
+
+    function clearAttachment() {
+        pendingFile = null;
+        if (pendingPreviewUrl) URL.revokeObjectURL(pendingPreviewUrl);
+        pendingPreviewUrl = null;
+        if (attachInput) attachInput.value = '';
+        if (attachChip) attachChip.hidden = true;
+        if (chatReplyInput) chatReplyInput.maxLength = TEXT_MAX;
+    }
+
+    function setAttachment(file) {
+        if (!file) return;
+        const error = validateFile(file);
+        if (error) {
+            showAttachError(error);
+            return;
+        }
+        showAttachError('');
+        clearAttachment();
+        pendingFile = file;
+
+        const isImage = file.type.startsWith('image/');
+        if (isImage) {
+            pendingPreviewUrl = URL.createObjectURL(file);
+            attachChipThumb.src = pendingPreviewUrl;
+        }
+        attachChipThumb.hidden = !isImage;
+        attachChipIcon.hidden = isImage;
+        attachChipName.textContent = file.name || 'gambar-tempel.png';
+        attachChipSize.textContent = formatBytes(file.size);
+        attachChip.hidden = false;
+        chatReplyInput.maxLength = CAPTION_MAX;
+        chatReplyInput.placeholder = 'Tambahkan keterangan (opsional)...';
+        chatReplyInput.focus();
+    }
+
+    attachButton?.addEventListener('click', () => {
+        if (!uploadXhr) attachInput?.click();
+    });
+    attachInput?.addEventListener('change', () => setAttachment(attachInput.files[0]));
+    document.getElementById('attachChipRemove')?.addEventListener('click', function () {
+        if (uploadXhr) {
+            uploadXhr.abort();
+            return;
+        }
+        clearAttachment();
+        showAttachError('');
+        if (currentConversation) renderHeader(currentConversation);
+    });
+
+    chatReplyInput?.addEventListener('paste', function (e) {
+        const file = [...(e.clipboardData?.files || [])][0];
+        if (file && config.canReply) {
+            e.preventDefault();
+            setAttachment(file);
+        }
+    });
+
+    const dropZone = document.querySelector('.chat-room-panel');
+    if (dropZone && config.canReply) {
+        ['dragenter', 'dragover'].forEach(type => dropZone.addEventListener(type, function (e) {
+            if (![...(e.dataTransfer?.types || [])].includes('Files')) return;
+            e.preventDefault();
+            dropZone.classList.add('chat-drop-active');
+        }));
+        ['dragleave', 'drop'].forEach(type => dropZone.addEventListener(type, function (e) {
+            if (type === 'dragleave' && dropZone.contains(e.relatedTarget)) return;
+            dropZone.classList.remove('chat-drop-active');
+        }));
+        dropZone.addEventListener('drop', function (e) {
+            if (!e.dataTransfer?.files?.length) return;
+            e.preventDefault();
+            setAttachment(e.dataTransfer.files[0]);
+        });
+    }
+
+    function uploadAttachment(file, caption) {
+        return new Promise(function (resolve, reject) {
+            const form = new FormData();
+            form.append('berkas', file, file.name || 'gambar-tempel.png');
+            if (caption) form.append('keterangan', caption);
+
+            const xhr = new XMLHttpRequest();
+            uploadXhr = xhr;
+            xhr.open('POST', url('lampiran', selectedId));
+            xhr.setRequestHeader('Accept', 'application/json');
+            xhr.setRequestHeader('X-CSRF-TOKEN', csrf);
+            xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+            xhr.upload.onprogress = function (e) {
+                if (e.lengthComputable && sendLabel) sendLabel.textContent = `Mengunggah ${Math.round(e.loaded / e.total * 100)}%`;
+            };
+            xhr.onload = function () {
+                if (xhr.status === 401 || xhr.status === 419) {
+                    window.location.reload();
+                    return reject(new Error('Sesi berakhir'));
+                }
+                let data = {};
+                try { data = JSON.parse(xhr.responseText); } catch (_) { /* respons bukan JSON */ }
+                if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+                if (xhr.status === 413) return reject(new Error('Ukuran berkas terlalu besar untuk server. Maksimal 10 MB.'));
+                const firstError = data.errors ? Object.values(data.errors)[0][0] : null;
+                reject(new Error(firstError || data.message || 'Lampiran gagal dikirim.'));
+            };
+            xhr.onerror = () => reject(new Error('Koneksi terputus. Lampiran belum terkirim.'));
+            xhr.onabort = () => reject(new Error('Pengiriman lampiran dibatalkan.'));
+            xhr.send(form);
+        }).finally(function () {
+            uploadXhr = null;
+            if (sendLabel) sendLabel.textContent = 'Kirim Pesan';
+        });
+    }
+
     if (chatReplyForm) {
         chatReplyForm.addEventListener('submit', async function (e) {
             e.preventDefault();
             const text = chatReplyInput.value.trim();
-            if (!text || !selectedId || sending) return;
+            if ((!text && !pendingFile) || !selectedId || sending) return;
 
             sending = true;
             if (sendMessageButton) sendMessageButton.disabled = true;
             try {
-                const data = await request('POST', url('balas', selectedId), { pesan: text });
+                const data = pendingFile
+                    ? await uploadAttachment(pendingFile, text)
+                    : await request('POST', url('balas', selectedId), { pesan: text });
                 chatReplyInput.value = '';
+                clearAttachment();
+                showAttachError('');
                 currentConversation = data.conversation;
                 renderHeader(data.conversation);
                 await loadMessages(selectedId, true);
                 refreshThreads();
             } catch (err) {
-                alert(err.message);
+                if (pendingFile) showAttachError(err.message);
+                else alert(err.message);
             } finally {
                 sending = false;
                 if (sendMessageButton) sendMessageButton.disabled = false;

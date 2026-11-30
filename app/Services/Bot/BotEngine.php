@@ -722,7 +722,7 @@ class BotEngine
             'message_id' => $this->incoming->id,
             'path' => $this->incoming->attachment_path,
             'type' => $this->incoming->message_type,
-            'name' => $this->incoming->meta['media_name'] ?? null,
+            'name' => $this->incoming->attachment_name ?? $this->incoming->meta['media_name'] ?? null,
         ];
         $this->state['complaint']['attachments'] = $attachments;
         $this->validInput();

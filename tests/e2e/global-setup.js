@@ -34,5 +34,7 @@ export default function globalSetup() {
     chat('6280000000073', ['Halo', '2', '1', '1', '9', '2', '1']);
     // Paspor Baru (PSP-001 daftar + bukti permohonan M-Paspor) lalu petugas.
     chat('6280000000074', ['Halo', '1', '2', '1']);
+    // Lampiran dari dashboard (feedback Imigrasi 30 Nov): percakapan kosong untuk uji kirim gambar/PDF.
+    chat('6280000000075', ['Halo']);
     artisan('config:clear');
 }

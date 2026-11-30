@@ -19,6 +19,9 @@ class Message extends Model
         'message_type',
         'message_text',
         'attachment_path',
+        'attachment_mime',
+        'attachment_size',
+        'attachment_name',
         'faq_id',
         'is_read',
         'sent_at',
@@ -33,9 +36,44 @@ class Message extends Model
     protected $casts = [
         'is_read' => 'boolean',
         'sent_at' => 'datetime',
+        'attachment_size' => 'integer',
         'meta' => 'array',
         'raw_payload' => 'array',
     ];
+
+    /**
+     * Isi kolom lampiran dari hasil WhatsappMessenger::storeMedia(); bila gagal, alasan dicatat di meta.media_error.
+     *
+     * @param  array{attachment_path: ?string, attachment_mime: ?string, attachment_size: ?int, attachment_name: ?string, error: ?string}  $stored
+     */
+    public function applyStoredMedia(array $stored): void
+    {
+        $error = $stored['error'] ?? null;
+        unset($stored['error']);
+
+        $meta = $this->meta ?? [];
+        unset($meta['media_error']);
+
+        if ($error !== null) {
+            $meta['media_error'] = $error;
+        }
+
+        $this->update($stored + ['meta' => $meta ?: null]);
+    }
+
+    /** Jenis tampilan lampiran di dashboard: image | pdf | audio | video | file. */
+    public function attachmentKind(): string
+    {
+        $mime = strtolower((string) ($this->attachment_mime ?? $this->meta['media_mime'] ?? ''));
+
+        return match (true) {
+            $this->message_type === 'image' && ! str_contains($mime, 'svg') => 'image',
+            str_starts_with($mime, 'application/pdf') => 'pdf',
+            $this->message_type === 'audio' || str_starts_with($mime, 'audio/') => 'audio',
+            str_starts_with($mime, 'video/') => 'video',
+            default => 'file',
+        };
+    }
 
     public function conversation(): BelongsTo
     {

@@ -283,7 +283,7 @@ class WhatsappPipelineTest extends TestCase
 
     public function test_incoming_media_is_stored_privately(): void
     {
-        Storage::fake('local');
+        Storage::fake('media');
 
         $this->postWebhook($this->incomingPayload(['message_body' => 'Halo']));
         $this->postWebhook($this->incomingPayload([
@@ -294,16 +294,19 @@ class WhatsappPipelineTest extends TestCase
         $media = Message::where('sender_type', 'user')->where('message_type', 'image')->sole();
         $this->assertStringStartsWith('wa-media/', $media->attachment_path);
         $this->assertStringEndsWith('.jpg', $media->attachment_path);
-        Storage::disk('local')->assertExists($media->attachment_path);
-        $this->assertSame('JPEGDATA', Storage::disk('local')->get($media->attachment_path));
+        Storage::disk('media')->assertExists($media->attachment_path);
+        $this->assertSame('JPEGDATA', Storage::disk('media')->get($media->attachment_path));
         $this->assertSame(['media_mime' => 'image/jpeg', 'media_name' => 'foto.jpg'], $media->meta);
+        $this->assertSame('image/jpeg', $media->attachment_mime);
+        $this->assertSame(8, $media->attachment_size);
+        $this->assertSame('foto.jpg', $media->attachment_name);
 
         $this->assertStringContainsString('hanya menerima pesan teks', Message::where('sender_type', 'bot')->latest('id')->value('message_text'));
     }
 
     public function test_complaint_attachment_over_webhook_is_saved_on_ticket(): void
     {
-        Storage::fake('local');
+        Storage::fake('media');
 
         $this->postWebhook($this->incomingPayload(['message_id' => 'C-H', 'message_body' => 'Halo']));
         $conversation = Conversation::sole();
@@ -322,7 +325,7 @@ class WhatsappPipelineTest extends TestCase
         $complaint = Complaint::sole();
         $this->assertSame('document', $complaint->attachments[0]['type']);
         $this->assertSame('bukti.pdf', $complaint->attachments[0]['name']);
-        Storage::disk('local')->assertExists($complaint->attachments[0]['path']);
+        Storage::disk('media')->assertExists($complaint->attachments[0]['path']);
     }
 
     public function test_human_handling_silences_bot(): void

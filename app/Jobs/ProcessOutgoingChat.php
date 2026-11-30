@@ -76,7 +76,7 @@ class ProcessOutgoingChat implements ShouldQueue
 
         $engineIsLaravel = config('kancil.bot_engine') === 'laravel';
 
-        $conversation->messages()->create([
+        $message = $conversation->messages()->create([
             // Opsi A: pesan keluar yang bukan dari dashboard = jawaban AI BalesOtomatis (atau CS dari HP).
             // Opsi B: bot Laravel sudah tercatat, jadi sisanya balasan petugas dari HP/aplikasi.
             'sender_type' => $engineIsLaravel ? 'petugas' : 'ai',
@@ -86,8 +86,18 @@ class ProcessOutgoingChat implements ShouldQueue
             'sent_at' => $data->sentAt(),
             'external_message_id' => $externalId,
             'delivery_status' => 'sent',
-            'meta' => array_filter(['source' => 'outgoing_chat', 'takeover' => $engineIsLaravel ?: null]),
+            'meta' => array_filter([
+                'source' => 'outgoing_chat',
+                'takeover' => $engineIsLaravel ?: null,
+                'media_mime' => $data->hasMedia() ? $data->mediaMime() : null,
+                'media_name' => $data->hasMedia() ? $data->mediaName() : null,
+            ]),
         ]);
+
+        // Foto/berkas yang petugas kirim dari HP kantor ikut tampil di dashboard.
+        if ($data->hasMedia() && config('balesotomatis.channel') !== 'waba') {
+            $message->applyStoredMedia($messenger->storeMedia($conversation, $data));
+        }
 
         $update = ['last_message_at' => now()];
 
@@ -111,7 +121,10 @@ class ProcessOutgoingChat implements ShouldQueue
         }
     }
 
-    /** Cocokkan echo dengan pesan yang kita kirim: message_uuid, lalu teks yang sama dalam 10 menit terakhir. */
+    /**
+     * Cocokkan echo dengan pesan yang kita kirim: message_uuid, lalu lampiran dashboard (echo media tidak membawa uuid),
+     * lalu teks yang sama dalam 10 menit terakhir.
+     */
     private function findOwnMessage(Conversation $conversation, WebhookData $data): ?Message
     {
         $uuid = $data->data['message_uuid'] ?? $data->data['uuid'] ?? null;
@@ -125,6 +138,10 @@ class ProcessOutgoingChat implements ShouldQueue
         }
 
         $body = $data->body();
+
+        if ($data->hasMedia() && ($media = $this->findOwnAttachment($conversation, $data, $body))) {
+            return $media;
+        }
 
         if ($body === null) {
             return null;
@@ -145,5 +162,26 @@ class ProcessOutgoingChat implements ShouldQueue
         }
 
         return $candidates->first(fn (Message $message) => EchoText::same($body, $message->message_text));
+    }
+
+    /** Lampiran kiriman dashboard (wa-outbox) yang belum punya echo: jenis dan keterangan sama, paling lama dulu (FIFO). */
+    private function findOwnAttachment(Conversation $conversation, WebhookData $data, ?string $caption): ?Message
+    {
+        $caption = $caption !== null && trim($caption) !== '' ? $caption : null;
+
+        return $conversation->messages()
+            ->whereIn('sender_type', ['petugas', 'bot'])
+            ->where('attachment_path', 'like', WhatsappMessenger::OUTBOX_PREFIX.'/%')
+            ->whereNull('external_message_id')
+            ->where('sent_at', '>=', now()->subMinutes(10))
+            ->orderBy('id')
+            ->get()
+            ->first(function (Message $message) use ($caption) {
+                $own = $message->message_text !== null && trim($message->message_text) !== '' ? $message->message_text : null;
+
+                return $caption === null || $own === null
+                    ? $caption === $own
+                    : $own === $caption || EchoText::same($caption, $own);
+            });
     }
 }

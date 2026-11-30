@@ -46,8 +46,8 @@ class PengaduanLanjutanTest extends TestCase
     /** Pengaduan lewat bot (PGD-01..08) dengan satu lampiran foto. */
     private function complaintViaBot(string $category = '1'): Complaint
     {
-        Storage::fake('local');
-        Storage::disk('local')->put('wa-media/1/foto.jpg', 'isi-foto');
+        Storage::fake('media');
+        Storage::disk('media')->put('wa-media/1/foto.jpg', 'isi-foto');
 
         $this->complaintFlow(['1', 'Budi Santoso', $category, 'Petugas loket meminta biaya tambahan di luar tarif resmi.', '1']);
         $this->reply('', 'image', ['attachment_path' => 'wa-media/1/foto.jpg', 'meta' => ['media_name' => 'bukti.jpg']]);

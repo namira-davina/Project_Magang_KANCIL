@@ -154,7 +154,8 @@ class FaqIntegrationTest extends TestCase
 
     public function test_migration_can_roll_back_and_reapply(): void
     {
-        Artisan::call('migrate:rollback', ['--step' => 2, '--force' => true]);
+        Artisan::call('migrate:rollback', ['--step' => 3, '--force' => true]);
+        $this->assertFalse(Schema::hasColumn('messages', 'attachment_mime'));
         $this->assertFalse(Schema::hasTable('service_tickets'));
         $this->assertFalse(Schema::hasTable('webhook_events'));
         $this->assertFalse(Schema::hasColumn('faqs', 'code'));
@@ -162,5 +163,6 @@ class FaqIntegrationTest extends TestCase
         Artisan::call('migrate', ['--force' => true]);
         $this->assertTrue(Schema::hasTable('webhook_events'));
         $this->assertTrue(Schema::hasTable('service_tickets'));
+        $this->assertTrue(Schema::hasColumns('messages', ['attachment_mime', 'attachment_size', 'attachment_name']));
     }
 }
