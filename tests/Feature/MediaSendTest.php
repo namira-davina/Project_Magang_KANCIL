@@ -83,7 +83,7 @@ class MediaSendTest extends TestCase
         $this->assertSame('Contoh pas foto latar putih', $request['data']['message']);
         $this->assertSame(1, $request['data']['send_as_caption']);
         $this->assertSame($message->client_uuid, $request['data']['message_uuid']);
-        $this->assertStringContainsString("/media/wa/{$message->id}/contoh-pas-foto.png?expires=", $request['data']['image_url']);
+        $this->assertStringContainsString("/media/wa/{$message->id}/Contoh%20Pas%20Foto.png?expires=", $request['data']['image_url']);
         $this->assertStringContainsString('signature=', $request['data']['image_url']);
 
         $this->assertSame($officer->id, $this->chat->fresh()->assigned_to);
@@ -104,8 +104,26 @@ class MediaSendTest extends TestCase
 
         [$request] = $this->gatewayRequests();
         $this->assertStringEndsWith('/send_personal_file', $request['url']);
-        $this->assertStringContainsString('/formulir-permohonan.pdf?', $request['data']['file_url']);
+        $this->assertStringContainsString('/Formulir%20Permohonan.pdf?', $request['data']['file_url']);
         $this->assertArrayNotHasKey('message', $request['data']);
+    }
+
+    public function test_original_file_name_is_kept_in_gateway_url_and_download(): void
+    {
+        $this->actingAsAdmin(['role' => 'petugas']);
+        $this->startChat();
+
+        $this->send($this->realUpload('Surat Edaran Final (2).PDF', $this->pdfBytes()))->assertCreated();
+
+        $message = Message::sole();
+        $this->assertSame('Surat Edaran Final (2).PDF', $message->attachment_name);
+
+        [$request] = $this->gatewayRequests();
+        $url = $request['data']['file_url'];
+        $this->assertStringContainsString('/Surat%20Edaran%20Final%20%282%29.PDF?', $url);
+
+        $response = $this->get($url)->assertOk();
+        $this->assertStringContainsString('Surat Edaran Final (2).PDF', (string) $response->headers->get('Content-Disposition'));
     }
 
     public function test_rejects_disallowed_type_by_content_not_extension(): void

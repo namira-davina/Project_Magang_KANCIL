@@ -10,7 +10,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Jobs\SyncJob;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -108,13 +107,17 @@ class SendWhatsappMessage implements ShouldQueue
     private function sendMedia(BalesOtomatisClient $client, string $phone, Message $message): ?string
     {
         $name = $message->attachment_name ?: basename((string) $message->attachment_path);
-        $slug = Str::slug(pathinfo($name, PATHINFO_FILENAME)) ?: 'lampiran';
         $extension = strtolower(pathinfo((string) $message->attachment_path, PATHINFO_EXTENSION));
+
+        // Nama asli dipertahankan apa adanya (huruf besar, spasi, ekstensi asli); route meng-encode-nya di URL.
+        if ($extension !== '' && pathinfo($name, PATHINFO_EXTENSION) === '') {
+            $name .= ".{$extension}";
+        }
 
         $url = URL::temporarySignedRoute(
             'media.gateway',
             now()->addMinutes((int) config('kancil.media_gateway_ttl_minutes', 30)),
-            ['message' => $message->id, 'nama' => $slug.($extension !== '' ? ".{$extension}" : '')],
+            ['message' => $message->id, 'nama' => $name],
         );
 
         $caption = $message->message_text !== null && $message->message_text !== '' ? $message->message_text : null;
