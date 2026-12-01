@@ -32,9 +32,8 @@ class DashboardTest extends TestCase
         $this->actingAsAdmin();
 
         $this->get(route('admin.dashboard'))->assertOk()
-            ->assertSee('Senin – Kamis | 08.00 – 16.00 WIB')
-            ->assertSee('Jumat | 08.00 – 16.30 WIB')
-            ->assertSee('Status Operasional | Senin – Kamis 08.00 – 16.00 WIB | Jumat 08.00 – 16.30 WIB');
+            ->assertSee('Senin–Kamis pukul 08.00–16.00 WIB dan Jumat pukul 08.00–16.30 WIB')
+            ->assertSee('Status Operasional | Senin–Kamis pukul 08.00–16.00 WIB dan Jumat pukul 08.00–16.30 WIB');
     }
 
     public function test_counts_messages_complaints_and_escalations(): void

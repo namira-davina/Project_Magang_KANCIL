@@ -65,7 +65,7 @@
                 </span>
             </div>
             <div class="stat-metric-value">{{ number_format($totalPertanyaan) }}</div>
-            <div class="stat-metric-footer trend-up">
+            <div class="stat-metric-footer">
                 Total pesan masuk dari pengguna
             </div>
         </div>
@@ -84,7 +84,7 @@
             <div class="stat-metric-value">{{ number_format($terjawabOtomatis) }}</div>
             <div class="stat-metric-footer">
                 @if($totalPertanyaan > 0)
-                    {{ round(($terjawabOtomatis / $totalPertanyaan) * 100) }}% rasio respon otomatis bot
+                    {{ min(100, round(($terjawabOtomatis / $totalPertanyaan) * 100)) }}% rasio respon otomatis bot
                 @else
                     Belum ada data pertanyaan
                 @endif
@@ -104,7 +104,7 @@
             <div class="stat-metric-value">{{ number_format($totalEskalasi) }}</div>
             <div class="stat-metric-footer trend-warning">
                 @if($totalPertanyaan > 0)
-                    {{ round(($totalEskalasi / $totalPertanyaan) * 100) }}% eskalasi ke helpdesk
+                    {{ min(100, round(($totalEskalasi / $totalPertanyaan) * 100)) }}% eskalasi ke helpdesk
                 @else
                     Belum ada data eskalasi
                 @endif
@@ -161,8 +161,8 @@
         <section class="content-panel line-chart-panel">
             <div class="panel-heading-row">
                 <div>
-                    <h3>Statistik Pertanyaan Bulanan</h3>
-                    <p>Tren pertanyaan harian bot vs penanganan petugas</p>
+                    <h3>Statistik Pesan 7 Hari Terakhir</h3>
+                    <p>Tren balasan harian bot vs penanganan petugas</p>
                 </div>
 
                 <div class="chart-legend-box">
@@ -233,15 +233,15 @@
                 <tbody>
                     @forelse ($percakapanTerbaru as $conv)
                         @php
-                            $badgeClass = match($conv->pengirim_terakhir ?? '') {
-                                'bot', 'ai' => 'bot',
-                                'petugas'   => 'agent',
-                                default     => 'bot',
+                            $badgeClass = match($conv->conversation_mode ?? '') {
+                                'WAITING_HUMAN', 'HUMAN_HANDLING' => 'agent',
+                                default => 'bot',
                             };
-                            $badgeLabel = match($conv->pengirim_terakhir ?? '') {
-                                'bot', 'ai' => 'Otomatis Bot',
-                                'petugas'   => 'Ditangani Petugas',
-                                default     => 'Otomatis Bot',
+                            $badgeLabel = match($conv->conversation_mode ?? '') {
+                                'WAITING_HUMAN' => 'Menunggu Petugas',
+                                'HUMAN_HANDLING' => 'Ditangani Petugas',
+                                'CLOSED' => 'Selesai',
+                                default => 'Otomatis Bot',
                             };
                         @endphp
                         <tr>
@@ -328,7 +328,7 @@
                         y: {
                             min: 0,
                             ticks: {
-                                stepSize: 20,
+                                precision: 0,
                                 font: { family: 'Poppins', size: 11 },
                                 color: '#94a3b8'
                             },

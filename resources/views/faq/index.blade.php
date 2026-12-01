@@ -191,15 +191,7 @@
         <div class="table-pagination-footer">
             <span class="pagination-info" id="faqDataInfo">Menampilkan {{ min(1, count($faqs)) }} - {{ min(6, count($faqs)) }} dari {{ count($faqs) }} entri</span>
 
-            <div class="pagination-buttons" id="faqPagination">
-                <button type="button" class="btn-page-nav" disabled>&laquo;</button>
-                <button type="button" class="btn-page-num active">1</button>
-                <button type="button" class="btn-page-num">2</button>
-                <button type="button" class="btn-page-num">3</button>
-                <span class="pagination-ellipsis">...</span>
-                <button type="button" class="btn-page-num">7</button>
-                <button type="button" class="btn-page-nav">&raquo;</button>
-            </div>
+            <div class="pagination-buttons" id="faqPagination"></div>
         </div>
 
     </div>

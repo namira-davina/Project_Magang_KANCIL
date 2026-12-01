@@ -133,16 +133,17 @@
             </button>
         </form>
 
+        @php($jamLayanan = app(\App\Services\Bot\BusinessHours::class))
+        @php($layananBuka = $jamLayanan->isOpen())
         <div class="sidebar-status-card">
             <div class="status-card-header">
-                <span class="status-indicator-dot"></span>
-                <span class="status-title">SISTEM SIAGA</span>
-                <span class="status-pill">Online</span>
+                <span class="status-indicator-dot" @unless($layananBuka) style="background-color:#94a3b8; box-shadow:none;" @endunless></span>
+                <span class="status-title">{{ $layananBuka ? 'SISTEM SIAGA' : 'DI LUAR JAM LAYANAN' }}</span>
+                <span class="status-pill" @unless($layananBuka) style="color:#cbd5e1; background-color:rgba(148,163,184,.15); border-color:rgba(148,163,184,.3);" @endunless>{{ $layananBuka ? 'Online' : 'Tutup' }}</span>
             </div>
             <div class="status-card-body">
                 <span class="status-subtitle">Status Operasional Pelayanan</span>
-                <span class="status-time">Senin – Kamis | 08.00 – 16.00 WIB</span>
-                <span class="status-time">Jumat | 08.00 – 16.30 WIB</span>
+                <span class="status-time">{{ $jamLayanan->scheduleText() }}</span>
             </div>
         </div>
     </div>
