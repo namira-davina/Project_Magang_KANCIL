@@ -8,12 +8,13 @@ use App\Models\Message;
 use App\Services\Bot\BotScript;
 use App\Services\Bot\BusinessHours;
 use App\Services\Tickets\TicketStats;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Indikator laporan bulanan (Matriks Eskalasi 7.2 + KPI RAP).
+ * Indikator laporan (Matriks Eskalasi 7.2 + KPI RAP) untuk satu periode: harian, mingguan, bulanan, atau tahunan.
  */
 class MonthlyReport
 {
@@ -29,8 +30,14 @@ class MonthlyReport
     /** @return array<string, mixed> */
     public function build(int $month, int $year): array
     {
-        $start = Carbon::create($year, $month, 1)->startOfDay();
-        $end = $start->copy()->endOfMonth();
+        return $this->forPeriod(ReportPeriod::for(ReportPeriod::MONTHLY, Carbon::create($year, $month, 1)));
+    }
+
+    /** @return array<string, mixed> */
+    public function forPeriod(ReportPeriod $period): array
+    {
+        $start = $period->start;
+        $end = $period->end;
 
         $questions = Message::where('sender_type', 'user')->whereBetween('sent_at', [$start, $end])->count();
         $automatic = self::automaticAnswers()->whereBetween('sent_at', [$start, $end])->count();
@@ -38,14 +45,20 @@ class MonthlyReport
         $complaints = Complaint::whereBetween('submitted_at', [$start, $end])->get();
 
         return [
-            'month' => $month,
-            'year' => $year,
-            'periodLabel' => self::MONTHS[$month].' '.$year,
+            'periode' => $period->type,
+            'periodTitle' => $period->title(),
+            'rangeStart' => $start->toDateString(),
+            'rangeEnd' => $end->toDateString(),
+            'month' => $start->month,
+            'year' => $start->year,
+            'periodLabel' => $period->label,
             'totalPertanyaan' => $questions,
             'terjawabOtomatis' => $automatic,
             'totalEskalasi' => $escalations,
             'totalPengaduan' => $complaints->count(),
-            'chart' => $this->yearlyChart($year),
+            'luarJamKerja' => $this->outsideHoursAnswers($start, $end),
+            'jamLayanan' => $this->hours->scheduleText(),
+            'chart' => $this->yearlyChart($start->year),
             'topFaq' => $this->topFaq($start, $end),
             'eskalasiPerKode' => $this->escalationsByCode($start, $end),
             'tiket' => [
@@ -55,6 +68,39 @@ class MonthlyReport
             ],
             'antrean' => $this->tickets->period($start, $end),
         ];
+    }
+
+    /**
+     * Jawaban yang dikirim saat kantor tutup (akhir pekan, hari libur, di luar jam layanan), menurut waktu jawaban.
+     * Otomatis = bot FAQ + AI; petugas = balasan manual. Pesan gagal kirim tidak dihitung (pemohon tidak menerimanya).
+     * Aturan jam kerja ada di BusinessHours (setelan bot_settings + config/holidays), jadi disaring di PHP, bukan SQL.
+     *
+     * @return array{otomatis: int, petugas: int, total: int}
+     */
+    public function outsideHoursAnswers(CarbonInterface $start, CarbonInterface $end): array
+    {
+        $rows = Message::query()
+            ->whereBetween('sent_at', [$start, $end])
+            ->where(fn ($q) => $q->whereNull('delivery_status')->orWhere('delivery_status', '!=', 'failed'))
+            ->where(fn ($q) => $q
+                ->where('sender_type', 'ai')
+                ->orWhere('sender_type', 'petugas')
+                ->orWhere(fn ($q) => $q->where('sender_type', 'bot')->whereNotNull('faq_id')))
+            ->toBase()
+            ->select('sent_at', 'sender_type')
+            ->cursor();
+
+        $counts = ['otomatis' => 0, 'petugas' => 0];
+
+        foreach ($rows as $row) {
+            if ($this->hours->isOpen(Carbon::parse($row->sent_at, config('app.timezone')))) {
+                continue;
+            }
+
+            $counts[$row->sender_type === 'petugas' ? 'petugas' : 'otomatis']++;
+        }
+
+        return [...$counts, 'total' => $counts['otomatis'] + $counts['petugas']];
     }
 
     /** Jawaban otomatis = jawaban bot dari FAQ + semua jawaban AI. */
@@ -78,7 +124,7 @@ class MonthlyReport
         ];
     }
 
-    private function topFaq(Carbon $start, Carbon $end): Collection
+    private function topFaq(CarbonInterface $start, CarbonInterface $end): Collection
     {
         return DB::table('messages')
             ->join('faqs', 'messages.faq_id', '=', 'faqs.id')
@@ -92,7 +138,7 @@ class MonthlyReport
             ->get();
     }
 
-    private function escalationsByCode(Carbon $start, Carbon $end): Collection
+    private function escalationsByCode(CarbonInterface $start, CarbonInterface $end): Collection
     {
         $counts = EscalationLog::whereBetween('escalated_at', [$start, $end])
             ->whereNotNull('escalation_code')

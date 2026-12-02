@@ -58,7 +58,38 @@ class E2eSeeder extends Seeder
             ]);
         }
 
+        $this->seedOutsideHoursAnswers();
+
         $this->command?->info("E2E siap: tiket menunggu {$waiting->ticket_number}, 13 pengaduan, admin/password.");
+    }
+
+    /**
+     * Jawaban dengan tanggal tetap (Maret 2026) untuk uji statistik "dijawab di luar jam kerja" di laporan:
+     * Sabtu 7 Mar malam (3 jawaban: AI, bot FAQ, petugas), Senin 9 Mar 10.00 (jam kerja) dan 17.30 (tutup).
+     */
+    private function seedOutsideHoursAnswers(): void
+    {
+        $faqId = Faq::value('id');
+        $chat = Conversation::create([
+            'wa_chat_id' => '628120000777@s.whatsapp.net',
+            'whatsapp_number' => '628120000777',
+            'user_name' => 'Pemohon E2E Luar Jam',
+            'channel' => 'whatsapp',
+            'conversation_mode' => Conversation::MODE_CLOSED,
+            'started_at' => '2026-03-07 20:00:00',
+            'last_message_at' => '2026-03-09 17:30:00',
+        ]);
+
+        foreach ([
+            ['user', '2026-03-07 20:59:00', null],
+            ['ai', '2026-03-07 21:00:00', null],
+            ['bot', '2026-03-07 22:00:00', $faqId],
+            ['petugas', '2026-03-07 23:00:00', null],
+            ['ai', '2026-03-09 10:00:00', null],
+            ['ai', '2026-03-09 17:30:00', null],
+        ] as [$sender, $at, $faq]) {
+            $chat->messages()->create(['sender_type' => $sender, 'message_text' => 'Data uji E2E', 'faq_id' => $faq, 'sent_at' => $at]);
+        }
     }
 
     private function ticket(TicketQueueService $tickets, string $name, Carbon $at, string $question): ServiceTicket

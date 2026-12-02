@@ -789,6 +789,14 @@ button {
     margin-bottom: 22px;
 }
 
+/* GRID 5 STAT CARDS (laporan): menyesuaikan lebar layar */
+.stat-grid-5 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 18px;
+    margin-bottom: 22px;
+}
+
 .stat-metric-card {
     background-color: #ffffff;
     border: 1px solid var(--border-color);
@@ -2223,6 +2231,10 @@ button {
     display: flex;
     align-items: center;
     gap: 8px;
+}
+
+.filter-group-inline[hidden] {
+    display: none;
 }
 
 .filter-group-inline label {

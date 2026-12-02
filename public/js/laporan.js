@@ -7,7 +7,8 @@ document.addEventListener('DOMContentLoaded', function () {
     const data = window.KANCIL_LAPORAN || { labels: [], values: [], selectedIndex: -1, periodLabel: '', url: '' };
     const months = data.labels;
     const values = data.values;
-    const fileSuffix = (data.periodLabel || '').replace(/\s+/g, '-');
+    const fileSuffix = (data.periodLabel || '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+    const reportTitle = data.periodTitle || 'Laporan Bulanan';
 
     // Bulan terpilih navy gelap, bulan lain biru muda
     const barColors = months.map((_, i) => i === data.selectedIndex ? '#0b1a30' : '#b3cbe8');
@@ -85,11 +86,46 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     }
 
+    // Kolom filter yang tampil mengikuti jenis periode.
+    const filterPeriode = document.getElementById('filterPeriode');
+    const filterGroups = {
+        harian: ['groupTanggal'],
+        mingguan: ['groupTanggal'],
+        bulanan: ['groupBulan', 'groupTahun'],
+        tahunan: ['groupTahun'],
+    };
+
+    function syncFilterGroups() {
+        if (!filterPeriode) return;
+        const visible = filterGroups[filterPeriode.value] || filterGroups.bulanan;
+        ['groupTanggal', 'groupBulan', 'groupTahun'].forEach(function (id) {
+            const el = document.getElementById(id);
+            if (el) el.hidden = !visible.includes(id);
+        });
+        const labelTanggal = document.getElementById('labelTanggal');
+        if (labelTanggal) {
+            labelTanggal.textContent = filterPeriode.value === 'mingguan' ? 'MINGGU YANG MEMUAT:' : 'TANGGAL:';
+        }
+    }
+
+    if (filterPeriode) {
+        filterPeriode.addEventListener('change', syncFilterGroups);
+        syncFilterGroups();
+    }
+
     if (btnTampilkan) {
         btnTampilkan.addEventListener('click', function () {
-            const bulan = document.getElementById('filterBulan')?.value;
-            const tahun = document.getElementById('filterTahun')?.value;
-            const params = new URLSearchParams({ bulan: bulan, tahun: tahun });
+            const periode = filterPeriode?.value || 'bulanan';
+            const params = new URLSearchParams({ periode: periode });
+
+            if (periode === 'harian' || periode === 'mingguan') {
+                const tanggal = document.getElementById('filterTanggal')?.value;
+                if (tanggal) params.set('tanggal', tanggal);
+            } else {
+                if (periode === 'bulanan') params.set('bulan', document.getElementById('filterBulan')?.value);
+                params.set('tahun', document.getElementById('filterTahun')?.value);
+            }
+
             window.location.href = `${data.url}?${params.toString()}`;
         });
     }
@@ -104,6 +140,11 @@ document.addEventListener('DOMContentLoaded', function () {
             const ws = XLSX.utils.table_to_sheet(table);
 
             XLSX.utils.book_append_sheet(wb, ws, 'FAQ Populer');
+
+            const tableLuarJam = document.getElementById('tableLuarJamLaporan');
+            if (tableLuarJam) {
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.table_to_sheet(tableLuarJam), 'Luar Jam Kerja');
+            }
 
             const tableEskalasi = document.getElementById('tableEskalasiLaporan');
             if (tableEskalasi) {
@@ -126,14 +167,26 @@ document.addEventListener('DOMContentLoaded', function () {
             const doc = new jsPDF('p', 'mm', 'a4');
 
             doc.setFontSize(16);
-            doc.text('Laporan Bulanan KANCIL SAPA', 14, 18);
+            doc.text(`${reportTitle} KANCIL SAPA`, 14, 18);
             doc.setFontSize(10);
             doc.text(`Kantor Imigrasi Kelas I TPI Cilacap - Rekap Layanan Informasi (${data.periodLabel})`, 14, 25);
 
             if (typeof doc.autoTable === 'function') {
+                let nextY = 32;
+
+                if (document.getElementById('tableLuarJamLaporan')) {
+                    doc.autoTable({
+                        html: '#tableLuarJamLaporan',
+                        startY: nextY,
+                        styles: { font: 'helvetica', fontSize: 9 },
+                        headStyles: { fillColor: [11, 26, 48], textColor: 255 }
+                    });
+                    nextY = doc.lastAutoTable.finalY + 10;
+                }
+
                 doc.autoTable({
                     html: '#tableFaqLaporan',
-                    startY: 32,
+                    startY: nextY,
                     styles: { font: 'helvetica', fontSize: 9 },
                     headStyles: { fillColor: [11, 26, 48], textColor: 255 }
                 });
