@@ -789,12 +789,104 @@ button {
     margin-bottom: 22px;
 }
 
-/* GRID 5 STAT CARDS (laporan): menyesuaikan lebar layar */
+/* GRID 5 STAT CARDS (laporan): satu baris ke samping, turun bertahap hanya di layar sempit */
 .stat-grid-5 {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-    gap: 18px;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 14px;
     margin-bottom: 22px;
+}
+
+.stat-grid-5 .stat-metric-card {
+    padding: 16px 16px 14px;
+    min-width: 0;
+}
+
+.stat-grid-5 .stat-metric-header {
+    align-items: flex-start;
+    gap: 8px;
+    min-height: 32px;
+    margin-bottom: 6px;
+}
+
+.stat-grid-5 .stat-metric-label {
+    font-size: 10.5px;
+    line-height: 1.35;
+}
+
+.stat-grid-5 .stat-metric-value {
+    font-size: 24px;
+    margin-bottom: 8px;
+}
+
+.stat-pct-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 22px;
+    margin-bottom: 8px;
+}
+
+.stat-pct-pill {
+    background: #e0ecf8;
+    color: var(--navy-dark);
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+}
+
+.stat-pct-pill.is-empty {
+    background: #f1f5f9;
+    color: var(--text-muted);
+}
+
+.stat-pct-note {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.3;
+}
+
+.stat-bar {
+    height: 5px;
+    border-radius: 999px;
+    background: #eef2f7;
+    overflow: hidden;
+    margin-bottom: 8px;
+}
+
+.stat-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: var(--navy-dark);
+}
+
+.stat-bar.is-blank {
+    background: transparent;
+}
+
+.stat-grid-5 .stat-metric-footer {
+    margin-top: auto;
+}
+
+@media (max-width: 1180px) {
+    .stat-grid-5 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 700px) {
+    .stat-grid-5 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 480px) {
+    .stat-grid-5 {
+        grid-template-columns: 1fr;
+    }
 }
 
 .stat-metric-card {

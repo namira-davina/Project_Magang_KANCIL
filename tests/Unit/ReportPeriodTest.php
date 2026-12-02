@@ -72,4 +72,20 @@ class ReportPeriodTest extends TestCase
 
         $this->assertSame('2026-11-18 13:45:00', $anchor->format('Y-m-d H:i:s'));
     }
+
+    public static function rangeLabels(): array
+    {
+        return [
+            'satu hari' => ['harian', '2026-03-07', '7 Maret 2026'],
+            'minggu' => ['mingguan', '2026-03-04', '2 Maret 2026 s.d. 8 Maret 2026'],
+            'bulan' => ['bulanan', '2026-03-15', '1 Maret 2026 s.d. 31 Maret 2026'],
+            'tahun' => ['tahunan', '2026-03-15', '1 Januari 2026 s.d. 31 Desember 2026'],
+        ];
+    }
+
+    #[DataProvider('rangeLabels')]
+    public function test_range_label(string $type, string $anchor, string $expected): void
+    {
+        $this->assertSame($expected, ReportPeriod::for($type, Carbon::parse($anchor, 'Asia/Jakarta'))->rangeLabel());
+    }
 }

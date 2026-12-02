@@ -41,6 +41,7 @@ class MonthlyReport
 
         $questions = Message::where('sender_type', 'user')->whereBetween('sent_at', [$start, $end])->count();
         $automatic = self::automaticAnswers()->whereBetween('sent_at', [$start, $end])->count();
+        $staffAnswers = Message::where('sender_type', 'petugas')->whereBetween('sent_at', [$start, $end])->count();
         $escalations = EscalationLog::escalations()->whereBetween('escalated_at', [$start, $end])->count();
         $complaints = Complaint::whereBetween('submitted_at', [$start, $end])->get();
 
@@ -52,10 +53,16 @@ class MonthlyReport
             'month' => $start->month,
             'year' => $start->year,
             'periodLabel' => $period->label,
+            'rangeLabel' => $period->rangeLabel(),
             'totalPertanyaan' => $questions,
             'terjawabOtomatis' => $automatic,
             'totalEskalasi' => $escalations,
             'totalPengaduan' => $complaints->count(),
+            'persen' => [
+                'otomatis' => self::percent($automatic, $automatic + $staffAnswers),
+                'eskalasi' => self::percent($escalations, $questions),
+                'pengaduan' => self::percent($complaints->count(), $questions),
+            ],
             'luarJamKerja' => $this->outsideHoursAnswers($start, $end),
             'jamLayanan' => $this->hours->scheduleText(),
             'chart' => $this->yearlyChart($start->year),
@@ -73,9 +80,10 @@ class MonthlyReport
     /**
      * Jawaban yang dikirim saat kantor tutup (akhir pekan, hari libur, di luar jam layanan), menurut waktu jawaban.
      * Otomatis = bot FAQ + AI; petugas = balasan manual. Pesan gagal kirim tidak dihitung (pemohon tidak menerimanya).
+     * `semua` = seluruh jawaban terkirim pada periode (dasar persen), `persen` = total di luar jam / semua.
      * Aturan jam kerja ada di BusinessHours (setelan bot_settings + config/holidays), jadi disaring di PHP, bukan SQL.
      *
-     * @return array{otomatis: int, petugas: int, total: int}
+     * @return array{otomatis: int, petugas: int, total: int, semua: int, persen: float|null}
      */
     public function outsideHoursAnswers(CarbonInterface $start, CarbonInterface $end): array
     {
@@ -91,8 +99,11 @@ class MonthlyReport
             ->cursor();
 
         $counts = ['otomatis' => 0, 'petugas' => 0];
+        $all = 0;
 
         foreach ($rows as $row) {
+            $all++;
+
             if ($this->hours->isOpen(Carbon::parse($row->sent_at, config('app.timezone')))) {
                 continue;
             }
@@ -100,7 +111,15 @@ class MonthlyReport
             $counts[$row->sender_type === 'petugas' ? 'petugas' : 'otomatis']++;
         }
 
-        return [...$counts, 'total' => $counts['otomatis'] + $counts['petugas']];
+        $total = $counts['otomatis'] + $counts['petugas'];
+
+        return [...$counts, 'total' => $total, 'semua' => $all, 'persen' => self::percent($total, $all)];
+    }
+
+    /** Persen satu desimal; null bila dasar perhitungan 0. */
+    public static function percent(int $part, int $whole): ?float
+    {
+        return $whole > 0 ? round($part / $whole * 100, 1) : null;
     }
 
     /** Jawaban otomatis = jawaban bot dari FAQ + semua jawaban AI. */

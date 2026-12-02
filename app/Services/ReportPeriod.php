@@ -71,6 +71,14 @@ final class ReportPeriod
         return "{$start->day} – {$end->day} {$month($end)} {$end->year}";
     }
 
+    /** Rentang tanggal lengkap, mis. "1 Maret 2026 s.d. 31 Maret 2026" (satu hari: "7 Maret 2026"). */
+    public function rangeLabel(): string
+    {
+        $format = fn (Carbon $d) => "{$d->day} ".MonthlyReport::MONTHS[$d->month]." {$d->year}";
+
+        return $this->start->isSameDay($this->end) ? $format($this->start) : $format($this->start).' s.d. '.$format($this->end);
+    }
+
     /** Judul halaman: "Laporan Bulanan", "Laporan Harian", dst. */
     public function title(): string
     {
