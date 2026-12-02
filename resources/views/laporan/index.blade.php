@@ -1,7 +1,7 @@
 
 @extends('layouts.app')
 
-@section('title', 'Laporan Bulanan')
+@section('title', $periodTitle)
 @section('breadcrumb', 'Laporan')
 
 @section('content')
@@ -9,14 +9,28 @@
     {{-- HEADER HALAMAN --}}
     <div class="page-heading-action">
         <div>
-            <h1>Laporan Bulanan</h1>
-            <p>Rekap aktivitas layanan informasi dan pengaduan masyarakat.</p>
+            <h1>{{ $periodTitle }}</h1>
+            <p>Rekap aktivitas layanan informasi dan pengaduan masyarakat. Periode: <strong>{{ $periodLabel }}</strong>.</p>
         </div>
     </div>
 
-    {{-- BARIS FILTER BULAN & TAHUN SESUAI DESAIN HALAMAN 10 --}}
+    {{-- BARIS FILTER: PERIODE (bawaan bulanan) + TANGGAL / BULAN / TAHUN SESUAI PERIODE --}}
     <div class="laporan-filter-bar">
         <div class="filter-group-inline">
+            <label for="filterPeriode">PERIODE:</label>
+            <select id="filterPeriode" class="select-clean-inline">
+                @foreach ($periodTypes as $type)
+                    <option value="{{ $type }}" @selected($type === $periode)>{{ ucfirst($type) }}</option>
+                @endforeach
+            </select>
+        </div>
+
+        <div class="filter-group-inline" id="groupTanggal" @if (! in_array($periode, ['harian', 'mingguan'], true)) hidden @endif>
+            <label for="filterTanggal" id="labelTanggal">{{ $periode === 'mingguan' ? 'MINGGU YANG MEMUAT:' : 'TANGGAL:' }}</label>
+            <input type="date" id="filterTanggal" class="select-clean-inline" value="{{ $tanggal }}" min="2020-01-01" max="2100-12-31">
+        </div>
+
+        <div class="filter-group-inline" id="groupBulan" @if ($periode !== 'bulanan') hidden @endif>
             <label for="filterBulan">BULAN:</label>
             <select id="filterBulan" class="select-clean-inline">
                 @foreach ($monthNames as $number => $name)
@@ -25,7 +39,7 @@
             </select>
         </div>
 
-        <div class="filter-group-inline">
+        <div class="filter-group-inline" id="groupTahun" @if (! in_array($periode, ['bulanan', 'tahunan'], true)) hidden @endif>
             <label for="filterTahun">TAHUN:</label>
             <select id="filterTahun" class="select-clean-inline">
                 @foreach ($years as $option)
@@ -50,8 +64,8 @@
         </button>
     </div>
 
-    {{-- 4 STAT CARDS LAPORAN (SAMA DENGAN DASHBOARD) --}}
-    <div class="stat-grid-4">
+    {{-- STAT CARDS LAPORAN --}}
+    <div class="stat-grid-5">
 
         <div class="stat-metric-card">
             <div class="stat-metric-header">
@@ -94,6 +108,20 @@
 
         <div class="stat-metric-card">
             <div class="stat-metric-header">
+                <span class="stat-metric-label">Dijawab di Luar Jam Kerja</span>
+                <span class="stat-metric-icon stat-icon-amber">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="12" cy="12" r="10"></circle>
+                        <polyline points="12 6 12 12 16 14"></polyline>
+                    </svg>
+                </span>
+            </div>
+            <div class="stat-metric-value" id="laporanLuarJam">{{ number_format($luarJamKerja['total'], 0, ',', '.') }}</div>
+            <div class="stat-metric-footer" id="laporanLuarJamRincian">otomatis {{ number_format($luarJamKerja['otomatis'], 0, ',', '.') }} · petugas {{ number_format($luarJamKerja['petugas'], 0, ',', '.') }}</div>
+        </div>
+
+        <div class="stat-metric-card">
+            <div class="stat-metric-header">
                 <span class="stat-metric-label">Total Pengaduan</span>
                 <span class="stat-metric-icon alert-icon">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -120,6 +148,32 @@
 
         <div class="chart-wrapper-canvas large-height">
             <canvas id="laporanBarChartCanvas"></canvas>
+        </div>
+    </div>
+
+    {{-- REKAP CHAT DIJAWAB DI LUAR JAM KERJA --}}
+    <div class="content-panel table-panel-with-export">
+        <div class="panel-heading-row">
+            <div>
+                <h3>Rekap Jawaban di Luar Jam Kerja</h3>
+                <p>Jawaban yang terkirim pada {{ $periodLabel }} saat kantor tutup (di luar {{ $jamLayanan }}, akhir pekan, dan hari libur nasional). Pesan gagal kirim tidak dihitung.</p>
+            </div>
+        </div>
+
+        <div class="table-responsive">
+            <table class="clean-data-table" id="tableLuarJamLaporan">
+                <thead>
+                    <tr>
+                        <th>INDIKATOR</th>
+                        <th width="180" style="text-align: right;">NILAI</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr><td>Dijawab otomatis (bot FAQ dan AI)</td><td style="text-align: right;" class="font-medium">{{ number_format($luarJamKerja['otomatis'], 0, ',', '.') }}</td></tr>
+                    <tr><td>Dijawab petugas</td><td style="text-align: right;" class="font-medium">{{ number_format($luarJamKerja['petugas'], 0, ',', '.') }}</td></tr>
+                    <tr><td>Total dijawab di luar jam kerja</td><td style="text-align: right;" class="font-medium">{{ number_format($luarJamKerja['total'], 0, ',', '.') }}</td></tr>
+                </tbody>
+            </table>
         </div>
     </div>
 
@@ -253,8 +307,9 @@
     window.KANCIL_LAPORAN = {
         labels: @json($chart['labels']),
         values: @json($chart['values']),
-        selectedIndex: {{ $month - 1 }},
+        selectedIndex: {{ $periode === 'tahunan' ? -1 : $month - 1 }},
         periodLabel: @json($periodLabel),
+        periodTitle: @json($periodTitle),
         url: @json(route('laporan')),
     };
 </script>
