@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Services\MonthlyReport;
+use App\Services\ReportExport;
 use App\Services\ReportPeriod;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -44,6 +45,7 @@ class LaporanController extends Controller
         return view('laporan.index', [
             ...$data,
             'tanggal' => $date->toDateString(),
+            'exportData' => ReportExport::payload($data, $request->user()),
             'monthNames' => MonthlyReport::MONTHS,
             'periodTypes' => ReportPeriod::TYPES,
             'years' => range(min($data['year'], (int) $today->year) - 1, max($data['year'], (int) $today->year) + 1),

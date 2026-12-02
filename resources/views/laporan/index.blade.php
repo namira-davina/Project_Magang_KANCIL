@@ -64,59 +64,55 @@
         </button>
     </div>
 
-    {{-- STAT CARDS LAPORAN --}}
+    {{-- STAT CARDS LAPORAN: satu baris, tiap kartu memuat angka + persentase --}}
     <div class="stat-grid-5">
 
         <div class="stat-metric-card">
             <div class="stat-metric-header">
                 <span class="stat-metric-label">Total Pertanyaan</span>
-                <span class="stat-metric-icon">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
-                    </svg>
+                <span class="stat-metric-icon ">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
                 </span>
             </div>
             <div class="stat-metric-value" id="laporanPercakapan">{{ number_format($totalPertanyaan, 0, ',', '.') }}</div>
+            <div class="stat-pct-row"><span class="stat-pct-note">Pesan pemohon (dasar persentase)</span></div>
+            <div class="stat-bar is-blank"></div>
         </div>
 
         <div class="stat-metric-card">
             <div class="stat-metric-header">
                 <span class="stat-metric-label">Terjawab Otomatis</span>
-                <span class="stat-metric-icon">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="3" y="11" width="18" height="10" rx="2"></rect>
-                        <circle cx="12" cy="5" r="2"></circle>
-                        <path d="M12 7v4"></path>
-                    </svg>
+                <span class="stat-metric-icon ">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="10" rx="2"></rect><circle cx="12" cy="5" r="2"></circle><path d="M12 7v4"></path></svg>
                 </span>
             </div>
-            <div class="stat-metric-value text-green" id="laporanFaq">{{ number_format($terjawabOtomatis, 0, ',', '.') }}</div>
+            <div class="stat-metric-value" id="laporanFaq">{{ number_format($terjawabOtomatis, 0, ',', '.') }}</div>
+            <div class="stat-pct-row">@if ($persen['otomatis'] !== null)<span class="stat-pct-pill" id="laporanPersenOtomatis">{{ number_format($persen['otomatis'], 1, ',', '.') }}%</span>@else<span class="stat-pct-pill is-empty" id="laporanPersenOtomatis">-</span>@endif<span class="stat-pct-note">dari seluruh jawaban</span></div>
+            <div class="stat-bar"><span style="width: {{ min(100, $persen['otomatis'] ?? 0) }}%"></span></div>
         </div>
 
         <div class="stat-metric-card">
             <div class="stat-metric-header">
                 <span class="stat-metric-label">Dieskalasi ke Petugas</span>
                 <span class="stat-metric-icon stat-icon-amber">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3 18v-6a9 9 0 0 1 18 0v6"></path>
-                        <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path>
-                    </svg>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 18v-6a9 9 0 0 1 18 0v6"></path><path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"></path></svg>
                 </span>
             </div>
-            <div class="stat-metric-value text-orange" id="laporanEskalasi">{{ number_format($totalEskalasi, 0, ',', '.') }}</div>
+            <div class="stat-metric-value" id="laporanEskalasi">{{ number_format($totalEskalasi, 0, ',', '.') }}</div>
+            <div class="stat-pct-row">@if ($persen['eskalasi'] !== null)<span class="stat-pct-pill" id="laporanPersenEskalasi">{{ number_format($persen['eskalasi'], 1, ',', '.') }}%</span>@else<span class="stat-pct-pill is-empty" id="laporanPersenEskalasi">-</span>@endif<span class="stat-pct-note">dari total pertanyaan</span></div>
+            <div class="stat-bar"><span style="width: {{ min(100, $persen['eskalasi'] ?? 0) }}%"></span></div>
         </div>
 
         <div class="stat-metric-card">
             <div class="stat-metric-header">
                 <span class="stat-metric-label">Dijawab di Luar Jam Kerja</span>
                 <span class="stat-metric-icon stat-icon-amber">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="10"></circle>
-                        <polyline points="12 6 12 12 16 14"></polyline>
-                    </svg>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>
                 </span>
             </div>
             <div class="stat-metric-value" id="laporanLuarJam">{{ number_format($luarJamKerja['total'], 0, ',', '.') }}</div>
+            <div class="stat-pct-row">@if ($luarJamKerja['persen'] !== null)<span class="stat-pct-pill" id="laporanPersenLuarJam">{{ number_format($luarJamKerja['persen'], 1, ',', '.') }}%</span>@else<span class="stat-pct-pill is-empty" id="laporanPersenLuarJam">-</span>@endif<span class="stat-pct-note">dari seluruh jawaban</span></div>
+            <div class="stat-bar"><span style="width: {{ min(100, $luarJamKerja['persen'] ?? 0) }}%"></span></div>
             <div class="stat-metric-footer" id="laporanLuarJamRincian">otomatis {{ number_format($luarJamKerja['otomatis'], 0, ',', '.') }} · petugas {{ number_format($luarJamKerja['petugas'], 0, ',', '.') }}</div>
         </div>
 
@@ -124,14 +120,12 @@
             <div class="stat-metric-header">
                 <span class="stat-metric-label">Total Pengaduan</span>
                 <span class="stat-metric-icon alert-icon">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
-                        <line x1="12" y1="9" x2="12" y2="13"></line>
-                        <line x1="12" y1="17" x2="12.01" y2="17"></line>
-                    </svg>
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
                 </span>
             </div>
             <div class="stat-metric-value" id="laporanPengaduan">{{ number_format($totalPengaduan, 0, ',', '.') }}</div>
+            <div class="stat-pct-row">@if ($persen['pengaduan'] !== null)<span class="stat-pct-pill" id="laporanPersenPengaduan">{{ number_format($persen['pengaduan'], 1, ',', '.') }}%</span>@else<span class="stat-pct-pill is-empty" id="laporanPersenPengaduan">-</span>@endif<span class="stat-pct-note">dari total pertanyaan</span></div>
+            <div class="stat-bar"><span style="width: {{ min(100, $persen['pengaduan'] ?? 0) }}%"></span></div>
         </div>
 
     </div>
@@ -311,10 +305,12 @@
         periodLabel: @json($periodLabel),
         periodTitle: @json($periodTitle),
         url: @json(route('laporan')),
+        export: @json($exportData),
     };
 </script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+<script src="{{ asset('js/laporan-export.js') }}"></script>
 <script src="{{ asset('js/laporan.js') }}"></script>
 @endpush

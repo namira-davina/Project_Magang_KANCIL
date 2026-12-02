@@ -3,9 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\BotSetting;
+use App\Models\Complaint;
+use App\Models\EscalationLog;
 use App\Models\Faq;
 use App\Models\Message;
 use App\Services\MonthlyReport;
+use App\Services\ReportExport;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -107,7 +110,7 @@ class LaporanLuarJamKerjaTest extends TestCase
         $this->answer('petugas', $night, ['delivery_status' => 'read']);
 
         $this->assertSame(
-            ['otomatis' => 5, 'petugas' => 2, 'total' => 7],
+            ['otomatis' => 5, 'petugas' => 2, 'total' => 7, 'semua' => 7, 'persen' => 100.0],
             $this->outside('periode=harian&tanggal=2026-11-21'),
         );
     }
@@ -211,7 +214,7 @@ class LaporanLuarJamKerjaTest extends TestCase
 
         $r = $this->get(route('laporan', ['periode' => 'tahunan', 'tahun' => 2026]))->assertOk();
 
-        $this->assertSame(['otomatis' => 2, 'petugas' => 1, 'total' => 3], $r->viewData('luarJamKerja'));
+        $this->assertSame(['otomatis' => 2, 'petugas' => 1, 'total' => 3, 'semua' => 3, 'persen' => 100.0], $r->viewData('luarJamKerja'));
         $this->assertSame('2026', $r->viewData('periodLabel'));
         $this->assertSame('Laporan Tahunan', $r->viewData('periodTitle'));
     }
@@ -236,7 +239,7 @@ class LaporanLuarJamKerjaTest extends TestCase
     {
         $r = $this->get(route('laporan', ['periode' => 'harian', 'tanggal' => '2026-03-03']))->assertOk();
 
-        $this->assertSame(['otomatis' => 0, 'petugas' => 0, 'total' => 0], $r->viewData('luarJamKerja'));
+        $this->assertSame(['otomatis' => 0, 'petugas' => 0, 'total' => 0, 'semua' => 0, 'persen' => null], $r->viewData('luarJamKerja'));
         $r->assertSee('id="laporanLuarJam"', false);
     }
 
@@ -329,10 +332,90 @@ class LaporanLuarJamKerjaTest extends TestCase
         $report = app(MonthlyReport::class);
 
         $this->assertSame(
-            ['otomatis' => 1, 'petugas' => 0, 'total' => 1],
+            ['otomatis' => 1, 'petugas' => 0, 'total' => 1, 'semua' => 1, 'persen' => 100.0],
             $report->outsideHoursAnswers(Carbon::parse('2026-11-01', 'Asia/Jakarta')->startOfDay(), Carbon::parse('2026-11-30', 'Asia/Jakarta')->endOfDay()),
         );
         $this->assertSame(1, $report->build(11, 2026)['luarJamKerja']['total']);
+    }
+
+    public function test_percentages_on_cards_and_export_payload(): void
+    {
+        $faq = $this->faqId();
+
+        // 4 pertanyaan; jawaban terkirim: AI 10.00 (buka), bot FAQ 18.00 (tutup), petugas 19.00 (tutup); AI 20.00 gagal kirim.
+        foreach (['09:00', '09:10', '09:20', '09:30'] as $time) {
+            $this->answer('user', "2026-11-17 {$time}:00", ['faq_id' => $faq]);
+        }
+        $this->answer('ai', '2026-11-17 10:00:00');
+        $this->answer('bot', '2026-11-17 18:00:00', ['faq_id' => $faq]);
+        $this->answer('petugas', '2026-11-17 19:00:00');
+        $this->answer('ai', '2026-11-17 20:00:00', ['delivery_status' => 'failed']);
+        EscalationLog::create(['conversation_id' => $this->chat->id, 'escalation_type' => 'user_request', 'escalation_code' => 'A2', 'escalated_at' => Carbon::parse('2026-11-17 09:40')]);
+        foreach ([1, 2] as $i) {
+            Complaint::create(['ticket_number' => 'ADU-202611-000'.$i, 'user_name' => 'a', 'whatsapp_number' => '1', 'complaint_text' => 'x',
+                'status' => $i === 1 ? 'Selesai' : 'Menunggu', 'priority' => 'Tinggi', 'submitted_at' => Carbon::parse('2026-11-17 11:00'),
+                'resolved_at' => $i === 1 ? Carbon::parse('2026-11-18 11:00') : null]);
+        }
+
+        $r = $this->get(route('laporan', ['periode' => 'harian', 'tanggal' => '2026-11-17']))->assertOk();
+
+        $this->assertSame(['otomatis' => 1, 'petugas' => 1, 'total' => 2, 'semua' => 3, 'persen' => 66.7], $r->viewData('luarJamKerja'));
+        $this->assertSame(['otomatis' => 75.0, 'eskalasi' => 25.0, 'pengaduan' => 50.0], $r->viewData('persen'));
+
+        $r->assertSee('id="laporanPersenOtomatis"', false)->assertSee('75,0%')
+            ->assertSee('id="laporanPersenEskalasi"', false)->assertSee('25,0%')
+            ->assertSee('id="laporanPersenLuarJam"', false)->assertSee('66,7%')
+            ->assertSee('id="laporanPersenPengaduan"', false)->assertSee('50,0%');
+
+        $export = $r->viewData('exportData');
+        $this->assertSame('Laporan Harian KANCIL SAPA', $export['meta']['title']);
+        $this->assertSame('17 November 2026', $export['meta']['rangeLabel']);
+        $this->assertStringContainsString('(admin)', $export['meta']['generatedBy']);
+        $this->assertSame([['Jenis periode', 'Harian'], ['Periode terpilih', '17 November 2026'], ['Rentang tanggal', '17 November 2026'], ['Zona waktu', 'WIB (Asia/Jakarta)']], $export['filters']);
+        $this->assertCount(5, $export['kpi']);
+        $this->assertSame(['Total Pertanyaan', 4, null], array_slice($export['kpi'][0], 0, 3));
+        $this->assertSame(['Terjawab Otomatis', 3, 75.0], array_slice($export['kpi'][1], 0, 3));
+        $this->assertSame(['Dijawab di Luar Jam Kerja', 2, 66.7], array_slice($export['kpi'][3], 0, 3));
+        $this->assertSame(['Total Pengaduan', 2, 50.0], array_slice($export['kpi'][4], 0, 3));
+        $this->assertSame(66.7, $export['luarJamPersen']);
+        $this->assertSame(['Selesai ditangani', 1, 50.0], $export['pengaduan'][1]);
+        $this->assertCount(12, $export['tren']['labels']);
+        $this->assertSame(10, $export['tren']['selected']);
+    }
+
+    public function test_percentages_are_null_when_denominator_is_zero(): void
+    {
+        $r = $this->get(route('laporan', ['periode' => 'harian', 'tanggal' => '2026-03-03']))->assertOk();
+
+        $this->assertSame(['otomatis' => null, 'eskalasi' => null, 'pengaduan' => null], $r->viewData('persen'));
+        $this->assertNull($r->viewData('luarJamKerja')['persen']);
+        $r->assertSee('id="laporanPersenOtomatis"', false);
+        $this->assertSame([null, null, null, null], array_map(fn ($k) => $k[2], array_slice($r->viewData('exportData')['kpi'], 1)));
+    }
+
+    public function test_percent_helper_rounds_to_one_decimal(): void
+    {
+        $this->assertSame(66.7, MonthlyReport::percent(2, 3));
+        $this->assertSame(33.3, MonthlyReport::percent(1, 3));
+        $this->assertSame(100.0, MonthlyReport::percent(5, 5));
+        $this->assertSame(0.0, MonthlyReport::percent(0, 5));
+        $this->assertNull(MonthlyReport::percent(3, 0));
+    }
+
+    public function test_export_assets_are_loaded_and_payload_handles_missing_user(): void
+    {
+        $r = $this->get(route('laporan'))->assertOk();
+
+        $r->assertSee('js/laporan-export.js', false)->assertSee('exceljs', false)->assertDontSee('xlsx.full.min.js', false);
+
+        $payload = ReportExport::payload($this->reportData(), null);
+        $this->assertSame('-', $payload['meta']['generatedBy']);
+        $this->assertSame('Kantor Imigrasi Kelas I TPI Cilacap', $payload['meta']['institution']);
+    }
+
+    private function reportData(): array
+    {
+        return app(MonthlyReport::class)->build(11, 2026);
     }
 
     public function test_access_control_still_applies(): void
