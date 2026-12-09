@@ -17,6 +17,7 @@
      * @var array  $chartPetugas
      * @var \Illuminate\Support\Collection $kategoriPopuler
      * @var \Illuminate\Support\Collection $percakapanTerbaru
+     * @var array  $ulasan
      */
 @endphp
 
@@ -153,6 +154,47 @@
             <div class="stat-metric-value">{{ $antrean['rata_tunggu_menit'] !== null ? $antrean['rata_tunggu_menit'].' mnt' : '-' }}</div>
         </div>
     </div>
+
+    {{-- BOT RATING & REVIEW SUMMARY --}}
+    <section class="content-panel dashboard-ulasan-panel" id="dashboardUlasan">
+        <div class="panel-heading-row">
+            <div>
+                <h3>Ulasan Pengguna Bot</h3>
+                <p>Rating dan ulasan opsional dari pemohon setelah sesi chat berakhir{{ $ulasan['enabled'] ? '' : ' (ajakan sedang nonaktif)' }}</p>
+            </div>
+
+            @if (auth()->user()?->hasRole('admin', 'pimpinan'))
+                <a href="{{ route('ulasan') }}" class="panel-text-link" id="dashboardUlasanLink">Lihat Semua Ulasan →</a>
+            @endif
+        </div>
+
+        <div class="dashboard-ulasan-grid">
+            <div class="dashboard-ulasan-score">
+                <div class="stat-metric-value" data-testid="dashboard-rating-average">
+                    {{ $ulasan['average'] !== null ? number_format($ulasan['average'], 1, ',', '.') : '-' }}<span class="rating-scale"> / 5</span>
+                </div>
+                <span class="rating-stars" aria-hidden="true">@for ($i = 1; $i <= 5; $i++)<span class="{{ $ulasan['average'] !== null && $i <= round($ulasan['average']) ? 'is-on' : '' }}">★</span>@endfor</span>
+                <div class="stat-metric-footer" data-testid="dashboard-rating-total">
+                    {{ number_format($ulasan['rated'], 0, ',', '.') }} ulasan
+                    @if ($ulasan['response_rate'] !== null) • {{ number_format($ulasan['response_rate'], 1, ',', '.') }}% merespons ajakan @endif
+                </div>
+            </div>
+
+            @include('ulasan.partials.distribution', ['distribution' => $ulasan['distribution'], 'total' => $ulasan['rated']])
+
+            <div class="dashboard-ulasan-latest">
+                @forelse ($ulasan['latest'] as $review)
+                    <blockquote class="dashboard-ulasan-quote">
+                        <span class="rating-stars" title="{{ $review->rating }} dari 5">@for ($i = 1; $i <= 5; $i++)<span class="{{ $i <= $review->rating ? 'is-on' : '' }}">★</span>@endfor</span>
+                        <p>{{ Str::limit($review->comment, 120) }}</p>
+                        <cite>{{ $review->conversation?->user_name ?: 'Pemohon' }} · {{ $review->rated_at?->diffForHumans() }}</cite>
+                    </blockquote>
+                @empty
+                    <p class="text-muted">Belum ada ulasan tertulis.</p>
+                @endforelse
+            </div>
+        </div>
+    </section>
 
     {{-- MIDDLE SECTION: 2 COLUMNS (CHART & CATEGORIES) --}}
     <div class="dashboard-middle-grid">
