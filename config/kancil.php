@@ -108,4 +108,17 @@ return [
         'min_length' => 20,
         'max_attachments' => 3,
     ],
+
+    // Optional bot rating/review prompt (Opsi B only). Defaults below can be overridden from the "Ulasan Bot" page
+    // (stored in bot_settings as review_enabled / review_every_sessions / review_window_hours).
+    'review' => [
+        'enabled' => (bool) env('BOT_REVIEW_ENABLED', true),
+        // Ask once every N ended sessions per WhatsApp number (anti-spam). Numbers that already rated are never asked again.
+        'every_sessions' => (int) env('BOT_REVIEW_EVERY_SESSIONS', 3),
+        // How long the prompt waits for an answer (hours, max 24 = WhatsApp customer-service window).
+        'window_hours' => (int) env('BOT_REVIEW_WINDOW_HOURS', 24),
+        // Idle sessions older than this are not counted (no backlog of prompts after downtime or deploy).
+        'idle_max_hours' => (int) env('BOT_REVIEW_IDLE_MAX_HOURS', 3),
+        'comment_max_length' => 1000,
+    ],
 ];
