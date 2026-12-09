@@ -51,6 +51,22 @@ Eskalasi dicatat dengan kode Matriks Eskalasi (A1–A4, B0/B1, C1–C6) dan prio
 Dashboard: Percakapan (inbox, balas, ambil alih/kembalikan ke bot), Antrean Petugas (FIFO, ambil, selesaikan), Pengaduan (status + tanggapan terkirim ke WA),
 Laporan (bulanan, eskalasi per kode), FAQ (centang **Aktif ditampilkan bot** setelah Terverifikasi).
 
+## Bot rating & review (Ulasan Bot)
+
+Optional prompt (1-5 stars + optional comment) sent by the bot after a session ends (Opsi B / `BOT_ENGINE=laravel` only):
+
+- **Session end** = an officer who replied resolves the service ticket (*Selesaikan Tiket* / *Kembalikan ke Bot*, closing message sent), or a bot session that
+  actually served the applicant (menu answer shown, complaint sent, complaint status checked) gets no new message for
+  `BOT_SESSION_TIMEOUT` minutes (detected by `kancil:pemeliharaan`). A session that only showed menus is not counted.
+- **Anti-spam**: every ended session increments `conversations.review_sessions`; the prompt is sent only on every N-th
+  session (default 3). A number that already gave a rating is never asked again. Skipped (*0*) or ignored prompts are
+  offered again N sessions later. At most one pending prompt per conversation; unanswered after `BOT_REVIEW_WINDOW_HOURS`
+  = ignored.
+- **Applicant**: *1*-*5* (or ⭐) = rating, then an optional comment (*0* = skip). *0* at the rating step = skip + main menu.
+  Any other message closes the prompt and is handled by the bot as usual (no forced answer).
+- **Dashboard**: summary card on the main dashboard (average, distribution, response rate, latest comments) and the
+  **Ulasan Bot** page (Admin + Pimpinan: list, filters, statistics; Admin only: settings and delete).
+
 ## Setup
 
 1. `.env` — isi `BALESOTOMATIS_API_KEY` (Kode Akses) dan `LLM_API_KEY` (SumoPod). Lihat `.env.example`.
@@ -77,9 +93,9 @@ Laporan (bulanan, eskalasi per kode), FAQ (centang **Aktif ditampilkan bot** set
 
 | Role | Akses |
 | --- | --- |
-| admin | semua halaman |
+| admin | semua halaman (incl. Ulasan Bot settings) |
 | petugas | dashboard, percakapan (balas/ambil alih), pengaduan (baca, tanpa kategori *Pelayanan petugas*), pengaturan |
-| pimpinan | dashboard, percakapan (baca), pengaduan (semua, ubah status), laporan, pengaturan |
+| pimpinan | dashboard, percakapan (baca), pengaduan (semua, ubah status), laporan, ulasan bot (read only), pengaturan |
 
 ## AI
 

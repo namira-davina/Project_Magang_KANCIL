@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\BotReview;
 use App\Models\Complaint;
 use App\Models\ComplaintCategory;
 use App\Models\Conversation;
@@ -59,6 +60,7 @@ class E2eSeeder extends Seeder
         }
 
         $this->seedOutsideHoursAnswers();
+        $this->seedBotReviews();
 
         $this->command?->info("E2E siap: tiket menunggu {$waiting->ticket_number}, 13 pengaduan, admin/password.");
     }
@@ -89,6 +91,60 @@ class E2eSeeder extends Seeder
             ['ai', '2026-03-09 17:30:00', null],
         ] as [$sender, $at, $faq]) {
             $chat->messages()->create(['sender_type' => $sender, 'message_text' => 'Data uji E2E', 'faq_id' => $faq, 'sent_at' => $at]);
+        }
+    }
+
+    /**
+     * Bot ratings for the "Ulasan Bot" page and dashboard card (tests/e2e/ulasan-bot.spec.js):
+     * 17 rated reviews (average 69/17 = 4,1; more than one page of 15) and 2 unanswered prompts,
+     * on three conversations with an old last message (outside "Percakapan Terbaru").
+     */
+    private function seedBotReviews(): void
+    {
+        $chats = collect(['Pemohon Ulasan A', 'Pemohon Ulasan B', 'Pemohon Ulasan C'])->map(fn (string $name, int $i) => Conversation::create([
+            'wa_chat_id' => "62812000066{$i}@s.whatsapp.net",
+            'whatsapp_number' => "62812000066{$i}",
+            'user_name' => $name,
+            'channel' => 'whatsapp',
+            'conversation_mode' => Conversation::MODE_BOT,
+            'started_at' => '2026-02-01 09:00:00',
+            'last_message_at' => '2026-02-01 09:00:00',
+        ]));
+
+        $ratings = [5, 5, 4, 5, 3, 4, 5, 2, 4, 5, 1, 4, 5, 3, 5, 4, 5];
+        $comments = [1 => 'Jawaban bot cepat dan jelas', 8 => 'Informasinya kurang lengkap', 11 => 'Menunya membingungkan', 17 => 'Sangat membantu, terima kasih'];
+
+        foreach ($ratings as $i => $rating) {
+            $n = $i + 1;
+            $at = now()->subHours(40 - $n);
+            $chat = $chats[$i % 3];
+
+            BotReview::create([
+                'conversation_id' => $chat->id,
+                'whatsapp_number' => $chat->whatsapp_number,
+                'trigger' => $n % 2 ? BotReview::TRIGGER_SESSION : BotReview::TRIGGER_TICKET,
+                'status' => BotReview::DONE,
+                'rating' => $rating,
+                'comment' => $comments[$n] ?? null,
+                'session_no' => 3,
+                'prompted_at' => $at,
+                'expires_at' => $at->copy()->addDay(),
+                'rated_at' => $at->copy()->addMinute(),
+                'completed_at' => $at->copy()->addMinutes(2),
+            ]);
+        }
+
+        foreach ([BotReview::IGNORED, BotReview::SKIPPED] as $status) {
+            BotReview::create([
+                'conversation_id' => $chats[0]->id,
+                'whatsapp_number' => $chats[0]->whatsapp_number,
+                'trigger' => BotReview::TRIGGER_SESSION,
+                'status' => $status,
+                'session_no' => 6,
+                'prompted_at' => now()->subHours(2),
+                'expires_at' => now()->addHours(22),
+                'completed_at' => now()->subHour(),
+            ]);
         }
     }
 
