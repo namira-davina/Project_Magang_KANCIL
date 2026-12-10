@@ -2,6 +2,7 @@
 
 namespace App\Services\Bot;
 
+use App\Models\BotReview;
 use App\Models\Complaint;
 use App\Models\Conversation;
 use App\Models\EscalationLog;
@@ -12,6 +13,7 @@ use App\Services\Llm\LlmAnswer;
 use App\Services\Llm\LlmResponder;
 use App\Services\Reviews\BotReviewService;
 use App\Services\Tickets\TicketQueueService;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 
 /**
@@ -201,7 +203,14 @@ class BotEngine
     private function startSession(string $text, bool $expired): array
     {
         $hadDraft = $expired && $this->hasComplaintDraft();
+        $ended = $expired ? $this->countExpiredSession() : null;
         $this->state = self::freshState();
+
+        // Rating prompt is due for the session that just ended: it is the reply (the applicant's answer, or a skip,
+        // brings back the main menu).
+        if ($ended) {
+            return [];
+        }
 
         if ($hadDraft) {
             $this->escalations->record($this->conversation, 'B0', 'Sesi berakhir sebelum pengaduan dikirim.');
@@ -222,6 +231,22 @@ class BotEngine
         }
 
         return [$this->reply($this->mainMenuText(), ['M-00'])];
+    }
+
+    /**
+     * A served session ended because the applicant wrote again after the timeout, before kancil:pemeliharaan counted it.
+     * Count it now (once) so the rating prompt is not lost when the state is reset. Returns the prompt, if one was sent.
+     */
+    private function countExpiredSession(): ?BotReview
+    {
+        $counted = $this->conversation->review_counted_at;
+
+        if (! BotReviewService::servedInSession($this->state)
+            || ($counted !== null && $this->previousInboundAt !== null && Carbon::parse($counted)->gte($this->previousInboundAt))) {
+            return null;
+        }
+
+        return $this->reviews->sessionEnded($this->conversation, BotReview::TRIGGER_SESSION);
     }
 
     /** Back to the main menu within the same session: the menu state resets, the "served" flag is kept. */

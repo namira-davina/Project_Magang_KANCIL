@@ -244,6 +244,39 @@ class BotReviewTriggerTest extends TestCase
         $this->assertSame(6, $this->chat->fresh()->review_sessions);
     }
 
+    public function test_served_session_is_counted_when_applicant_writes_again_after_timeout(): void
+    {
+        BotSetting::create(['setting_key' => 'review_every_sessions', 'setting_value' => '1']);
+
+        $this->reply('Halo');
+        $this->reply('1');
+        $this->reply('2');
+
+        Carbon::setTestNow(now()->addMinutes(31));
+        $replies = $this->say('Halo');
+
+        $this->assertSame([], $replies, 'The rating prompt is the reply to the first message after the timeout.');
+        $this->assertSame(1, $this->promptsSent());
+        $this->assertSame(1, BotReview::count());
+        $this->assertSame(1, $this->chat->fresh()->review_sessions);
+
+        $this->artisan('kancil:pemeliharaan')->assertSuccessful();
+        $this->assertSame(1, $this->chat->fresh()->review_sessions, 'Maintenance must not count the same session twice.');
+    }
+
+    public function test_session_already_counted_by_maintenance_is_not_counted_again_on_new_message(): void
+    {
+        BotSetting::create(['setting_key' => 'review_every_sessions', 'setting_value' => '1']);
+
+        $this->idleServedSession();
+        $this->assertSame(1, $this->chat->fresh()->review_sessions);
+
+        Carbon::setTestNow(now()->addMinutes(31));
+        $this->say('Halo');
+
+        $this->assertSame(1, $this->chat->fresh()->review_sessions);
+    }
+
     public function test_every_sessions_setting_is_respected(): void
     {
         BotSetting::create(['setting_key' => 'review_every_sessions', 'setting_value' => '1']);
@@ -330,11 +363,11 @@ class BotReviewTriggerTest extends TestCase
         $this->reply('2');
         $staleSnapshot = $this->chat->fresh();
         Carbon::setTestNow(now()->addMinutes(31));
-        $this->reply('Halo'); // new message after the job loaded the conversation
+        $this->say('Halo'); // new message after the job loaded the conversation: it counts the expired session itself
 
         $this->assertNull(app(BotReviewService::class)->sessionEnded($staleSnapshot, BotReview::TRIGGER_SESSION, endedAt: $staleSnapshot->last_inbound_at));
-        $this->assertSame(2, $this->chat->fresh()->review_sessions);
-        $this->assertSame(0, BotReview::count());
+        $this->assertSame(3, $this->chat->fresh()->review_sessions, 'The stale maintenance run must not count the session a second time.');
+        $this->assertSame(1, BotReview::count());
     }
 
     public function test_many_idle_conversations_are_all_counted(): void
