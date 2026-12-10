@@ -317,6 +317,38 @@ final class BotScript
 Ketik *88* untuk masuk antrean Petugas kembali';
     }
 
+    /** Optional rating prompt after a session ends (once every N sessions, never again after a rating). */
+    public static function reviewPrompt(): string
+    {
+        return "⭐ *Bantu kami meningkatkan layanan*\n\n"
+            ."Bagaimana pengalaman Anda menggunakan layanan chat *KANCIL SAPA*?\n"
+            ."Ketik angka *1* sampai *5*:\n\n"
+            ."*5* = Sangat puas\n"
+            ."*4* = Puas\n"
+            ."*3* = Cukup\n"
+            ."*2* = Kurang puas\n"
+            ."*1* = Tidak puas\n\n"
+            .'_Penilaian ini opsional._ Ketik *0* untuk melewati.';
+    }
+
+    public static function reviewAskComment(int $rating): string
+    {
+        return 'Terima kasih atas penilaian Anda ('.str_repeat('⭐', max(1, min(5, $rating))).").\n\n"
+            ."Silakan tulis ulasan atau saran singkat tentang layanan chat ini (opsional).\n"
+            .'Ketik *0* untuk melewati.';
+    }
+
+    public static function reviewThanks(): string
+    {
+        return "Terima kasih, ulasan Anda sudah kami terima dan akan menjadi bahan evaluasi layanan kami. 🙏\n\n"
+            .self::MAIN_MENU_FOOTER;
+    }
+
+    public static function reviewSkipped(): string
+    {
+        return 'Baik, terima kasih.';
+    }
+
     private static function queueLines(?int $queueNo, ?int $position): string
     {
         $lines = [];

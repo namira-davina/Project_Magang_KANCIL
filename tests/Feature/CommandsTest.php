@@ -106,7 +106,7 @@ class CommandsTest extends TestCase
         $manual = $this->startChat(['wa_chat_id' => 'c', 'conversation_mode' => 'HUMAN_HANDLING', 'bot_paused_until' => null]);
 
         $this->artisan('kancil:pemeliharaan')
-            ->expectsOutputToContain('Dikembalikan ke bot: 1; antrean kedaluwarsa: 0; tiket naik ke Pimpinan: 1; webhook dihapus: 1.')
+            ->expectsOutputToContain('Dikembalikan ke bot: 1; antrean kedaluwarsa: 0; tiket naik ke Pimpinan: 1; sesi bot selesai (rating): 0; ajakan rating ditutup: 0; webhook dihapus: 1.')
             ->assertSuccessful();
 
         $this->assertSame('BOT_ACTIVE', $expired->fresh()->conversation_mode);

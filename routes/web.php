@@ -10,6 +10,7 @@ use App\Http\Controllers\MediaGatewayController;
 use App\Http\Controllers\PengaduanController;
 use App\Http\Controllers\PengaturanController;
 use App\Http\Controllers\PercakapanController;
+use App\Http\Controllers\UlasanController;
 use App\Http\Middleware\PreventBackHistory;
 use Illuminate\Support\Facades\Route;
 
@@ -118,6 +119,16 @@ Route::middleware(['auth', PreventBackHistory::class])->group(function () {
     Route::get('/laporan', [LaporanController::class, 'index'])
         ->middleware('role:admin,pimpinan')
         ->name('laporan');
+
+    // ULASAN BOT (rating & review from applicants) — Admin/Pimpinan view, Admin manages
+    Route::get('/ulasan', [UlasanController::class, 'index'])
+        ->middleware('role:admin,pimpinan')
+        ->name('ulasan');
+
+    Route::middleware('role:admin')->group(function () {
+        Route::put('/ulasan/pengaturan', [UlasanController::class, 'updateSettings'])->name('ulasan.pengaturan');
+        Route::delete('/ulasan/{review}', [UlasanController::class, 'destroy'])->name('ulasan.destroy');
+    });
 
     // PENGATURAN (profil sendiri)
     Route::get('/pengaturan', [PengaturanController::class, 'index'])->name('pengaturan');

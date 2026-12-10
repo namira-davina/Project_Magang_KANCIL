@@ -2,6 +2,7 @@
 
 namespace App\Services\Bot;
 
+use App\Models\BotReview;
 use App\Models\Complaint;
 use App\Models\Conversation;
 use App\Models\EscalationLog;
@@ -10,7 +11,9 @@ use App\Models\ServiceTicket;
 use App\Services\ComplaintService;
 use App\Services\Llm\LlmAnswer;
 use App\Services\Llm\LlmResponder;
+use App\Services\Reviews\BotReviewService;
 use App\Services\Tickets\TicketQueueService;
+use Carbon\Carbon;
 use Carbon\CarbonInterface;
 
 /**
@@ -26,6 +29,7 @@ use Carbon\CarbonInterface;
  *  invalid     jumlah salah input berturut-turut
  *  after_msg03 MSG-03 baru dikirim (88 berikutnya tidak dicatat dua kali)
  *  complaint   draf pengaduan
+ *  served      the bot served the applicant in this session (answer, complaint sent/checked): counts for the rating prompt
  */
 class BotEngine
 {
@@ -51,6 +55,7 @@ class BotEngine
         private readonly ComplaintService $complaints,
         private readonly TicketQueueService $tickets,
         private readonly MenuAnswerResolver $answers,
+        private readonly BotReviewService $reviews,
     ) {}
 
     /**
@@ -77,6 +82,10 @@ class BotEngine
     /** @return list<BotReply> */
     private function route(string $text): array
     {
+        if (($review = $this->reviewAnswer($text)) !== null) {
+            return $review;
+        }
+
         $isNew = $this->state === [];
         $expired = ! $isNew && $this->isExpired();
         $complaintNumber = $this->isMedia() ? null : self::complaintNumber($text);
@@ -136,6 +145,51 @@ class BotEngine
         };
     }
 
+    // ---------------------------------------------------------------- rating & review
+
+    /**
+     * Answer to a pending rating prompt (sent after a session ended). Null = not an answer: the prompt is closed and
+     * the message goes through the normal menu flow. A handled answer starts a fresh session (0 = main menu).
+     *
+     * @return list<BotReply>|null
+     */
+    private function reviewAnswer(string $text): ?array
+    {
+        $review = $this->reviews->pendingFor($this->conversation);
+
+        if (! $review) {
+            return null;
+        }
+
+        // Mid-flow (complaint form or passport status lookup): the input belongs to that flow, never to the prompt.
+        if (BotReviewService::inForm($this->state)) {
+            $this->reviews->dismiss($review);
+
+            return null;
+        }
+
+        [$outcome, $review] = $this->reviews->answer($review, $text, $this->isMedia(), ! $this->isMedia() && $this->isGreeting($text));
+
+        if ($outcome === BotReviewService::OUTCOME_PASS) {
+            return null;
+        }
+
+        $this->state = self::freshState();
+
+        return [match ($outcome) {
+            BotReviewService::OUTCOME_RATED => $this->reply(BotScript::reviewAskComment($review->rating), ['RATING-'.$review->rating]),
+            BotReviewService::OUTCOME_COMMENTED => $this->reply(BotScript::reviewThanks(), ['RATING-KOMENTAR']),
+            BotReviewService::OUTCOME_COMMENT_SKIPPED => $this->reply(BotScript::reviewThanks(), ['RATING-SELESAI']),
+            default => $this->reply(BotScript::reviewSkipped()."\n\n".$this->mainMenuText(), ['RATING-LEWATI', 'M-00']),
+        }];
+    }
+
+    /** The bot actually served the applicant in this session (the session counts towards the rating prompt). */
+    private function markServed(): void
+    {
+        $this->state['served'] = true;
+    }
+
     // ---------------------------------------------------------------- sesi
 
     private function isExpired(): bool
@@ -149,7 +203,14 @@ class BotEngine
     private function startSession(string $text, bool $expired): array
     {
         $hadDraft = $expired && $this->hasComplaintDraft();
+        $ended = $expired ? $this->countExpiredSession() : null;
         $this->state = self::freshState();
+
+        // Rating prompt is due for the session that just ended: it is the reply (the applicant's answer, or a skip,
+        // brings back the main menu).
+        if ($ended) {
+            return [];
+        }
 
         if ($hadDraft) {
             $this->escalations->record($this->conversation, 'B0', 'Sesi berakhir sebelum pengaduan dikirim.');
@@ -172,6 +233,33 @@ class BotEngine
         return [$this->reply($this->mainMenuText(), ['M-00'])];
     }
 
+    /**
+     * A served session ended because the applicant wrote again after the timeout, before kancil:pemeliharaan counted it.
+     * Count it now (once) so the rating prompt is not lost when the state is reset. Returns the prompt, if one was sent.
+     */
+    private function countExpiredSession(): ?BotReview
+    {
+        $counted = $this->conversation->review_counted_at;
+
+        if (! BotReviewService::servedInSession($this->state)
+            || ($counted !== null && $this->previousInboundAt !== null && Carbon::parse($counted)->gte($this->previousInboundAt))) {
+            return null;
+        }
+
+        return $this->reviews->sessionEnded($this->conversation, BotReview::TRIGGER_SESSION);
+    }
+
+    /** Back to the main menu within the same session: the menu state resets, the "served" flag is kept. */
+    private function restartMenu(): void
+    {
+        $served = ($this->state['served'] ?? false) === true;
+        $this->state = self::freshState();
+
+        if ($served) {
+            $this->markServed();
+        }
+    }
+
     private static function freshState(): array
     {
         return ['menu' => 'M-00', 'pgd' => null, 'status' => false, 'queued' => false, 'status_number' => null, 'answer' => null, 'shown' => false, 'invalid' => 0, 'after_msg03' => false, 'complaint' => null];
@@ -181,7 +269,7 @@ class BotEngine
 
     private function goMainMenu(): BotReply
     {
-        $this->state = self::freshState();
+        $this->restartMenu();
 
         return $this->reply($this->mainMenuText(), ['M-00']);
     }
@@ -290,6 +378,7 @@ class BotEngine
         }
 
         $this->tagIncoming($answer['faq_id']);
+        $this->markServed();
 
         return $this->reply(BotScript::answer($answer['text'], $this->englishFooter()), ['ANS-'.$path, ...$answer['codes']], $answer['faq_id']);
     }
@@ -579,6 +668,7 @@ class BotEngine
         $this->state['answer'] = 'AI';
         $this->state['ai_code'] = BotScript::FAQ_ESCALATION[$answer->faqCodes[0]] ?? null;
         $this->state['shown'] = true;
+        $this->markServed();
         $this->tagIncoming($answer->primaryFaqId());
 
         $text = $answer->text;
@@ -734,6 +824,7 @@ class BotEngine
     {
         $complaint = $this->complaints->createFromBot($this->conversation, $this->state['complaint']);
         $this->state = self::freshState();
+        $this->markServed();
 
         return $this->reply(BotScript::pgd('PGD-08', ['ticket' => $complaint->ticket_number]), ['PGD-08']);
     }
@@ -741,7 +832,7 @@ class BotEngine
     private function cancelComplaint(): BotReply
     {
         $this->discardComplaint('Pengaduan dibatalkan pengguna.');
-        $this->state = self::freshState();
+        $this->restartMenu();
 
         return $this->reply(BotScript::msg('MSG-08')."\n\n".$this->mainMenuText(), ['MSG-08', 'M-00']);
     }
@@ -779,6 +870,8 @@ class BotEngine
         if (! $owner) {
             return $this->reply(BotScript::pgd('PGD-10-NOTFOUND', ['footer' => $footer]), ['PGD-10']);
         }
+
+        $this->markServed();
 
         return $this->reply(BotScript::pgd('PGD-10', [
             'ticket' => $complaint->ticket_number,

@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\BotReview;
 use App\Models\EscalationLog;
+use App\Services\Reviews\BotReviewService;
 use App\Services\Tickets\TicketStats;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -10,7 +12,10 @@ use Illuminate\Support\Facades\DB;
 
 class DashboardStats
 {
-    public function __construct(private readonly TicketStats $tickets) {}
+    public function __construct(
+        private readonly TicketStats $tickets,
+        private readonly BotReviewService $reviews,
+    ) {}
 
     /** @return array<string, mixed> */
     public function all(): array
@@ -20,9 +25,24 @@ class DashboardStats
             ...$this->complaintTotals(),
             'totalEskalasi' => EscalationLog::escalations()->count(),
             'antrean' => $this->tickets->today(),
+            'ulasan' => $this->reviewSummary(),
             ...$this->chart(),
             'kategoriPopuler' => $this->popularCategories(),
             'percakapanTerbaru' => $this->latestConversations(),
+        ];
+    }
+
+    /** Bot rating summary card (all time) with the three latest written reviews. */
+    private function reviewSummary(): array
+    {
+        return [
+            ...$this->reviews->summary(),
+            'enabled' => $this->reviews->active(),
+            'latest' => BotReview::rated()->whereNotNull('comment')
+                ->with('conversation:id,user_name')
+                ->orderByDesc('rated_at')->orderByDesc('id')
+                ->limit(3)
+                ->get(),
         ];
     }
 

@@ -2,12 +2,14 @@
 
 namespace App\Services\Tickets;
 
+use App\Models\BotReview;
 use App\Models\Conversation;
 use App\Models\EscalationLog;
 use App\Models\ServiceTicket;
 use App\Models\User;
 use App\Services\Bot\BotScript;
 use App\Services\Bot\BusinessHours;
+use App\Services\Reviews\BotReviewService;
 use App\Services\Whatsapp\WhatsappMessenger;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +25,7 @@ class TicketQueueService
     public function __construct(
         private readonly BusinessHours $hours,
         private readonly WhatsappMessenger $messenger,
+        private readonly BotReviewService $reviews,
     ) {}
 
     /**
@@ -220,6 +223,11 @@ class TicketQueueService
         if ($notify) {
             $this->messenger->queue($conversation, BotScript::ticketResolved(), 'system', $user->id,
                 meta: ['codes' => ['LYN-SELESAI'], 'ticket_id' => $ticket->id]);
+
+            // A served service session ended (an officer actually replied): counts towards the optional rating prompt.
+            if ($ticket->first_response_at !== null) {
+                $this->reviews->sessionEnded($conversation, BotReview::TRIGGER_TICKET, $ticket);
+            }
         }
 
         return $ticket->fresh();
